@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="cubix-build" content="cubix-1798825623-286007">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -2135,6 +2136,72 @@ function loop(now){
 }
 requestAnimationFrame(loop);
 demoStart();
+
+
+/* ===== auto-update: 定期的に同じURLを取りに行き、buildが変わったらリロード ===== */
+(function(){
+  const META='cubix-build';
+  const INTERVAL_MS=30000;      // 30秒ごとに確認
+  const FIRST_DELAY_MS=8000;    // 起動直後は少し待つ
+  let current=(document.querySelector('meta[name="'+META+'"]')||{}).content||'';
+  let stopped=false;
+  let timer=null;
+
+  function sameOriginUrl(){
+    // file:// では fetch できないので何もしない
+    if(location.protocol==='file:')return null;
+    try{
+      const u=new URL(location.href);
+      // キャッシュ回避
+      u.searchParams.set('_cb', String(Date.now()));
+      return u.toString();
+    }catch(e){return null}
+  }
+
+  function extractBuild(html){
+    const m=html.match(/<meta\s+name=["']cubix-build["']\s+content=["']([^"']+)["']/i)
+      || html.match(/content=["']([^"']+)["']\s+name=["']cubix-build["']/i);
+    return m?m[1]:null;
+  }
+
+  async function check(){
+    if(stopped||document.hidden)return;
+    const url=sameOriginUrl();
+    if(!url||!current)return;
+    try{
+      const res=await fetch(url,{cache:'no-store',credentials:'same-origin'});
+      if(!res.ok)return;
+      const html=await res.text();
+      const next=extractBuild(html);
+      if(next&&next!==current){
+        console.log('[CUBIX] new build',current,'->',next);
+        stopped=true;
+        // 対局中は確認してから。タイトルなら即リロード
+        const inGame=typeof state!=='undefined'&&state!=='title'&&state!=='over';
+        if(inGame){
+          const go=confirm('新しいバージョンがあります。リロードしますか？\\n（進行中の対局は終了します）');
+          if(go)location.reload();
+          else{current=next;stopped=false} // 今は見送るが、次回以降は新buildを既知として扱う
+        }else{
+          location.reload();
+        }
+      }
+    }catch(e){
+      // オフライン等は無視
+    }
+  }
+
+  function schedule(){
+    if(timer)clearInterval(timer);
+    timer=setInterval(check,INTERVAL_MS);
+  }
+
+  document.addEventListener('visibilitychange',()=>{
+    if(!document.hidden)check();
+  });
+
+  setTimeout(()=>{check();schedule()},FIRST_DELAY_MS);
+})();
 </script>
 </body>
 </html>
