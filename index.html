@@ -687,17 +687,32 @@ let pending=[],pendingSnap=null;     // 確定前の回転
 /* ---------- multiplayer (PeerJS) ---------- */
 const PEER_OPTS={
   debug:1,
+  // 明示的に公式クラウドを指定（省略時と同じだが、接続失敗時の切り分けを容易に）
+  host:'0.peerjs.com',
+  port:443,
+  path:'/',
+  secure:true,
   config:{iceServers:[
     {urls:'stun:stun.l.google.com:19302'},
     {urls:'stun:stun1.l.google.com:19302'},
     {urls:'stun:stun.cloudflare.com:3478'},
+    {urls:'stun:stun.services.mozilla.com'},
+    // 公開TURN（失敗してもSTUNのみで同一LAN/緩いNATは通る）
     {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
     {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
-    {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
+    {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'},
+    {urls:'turn:relay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+    {urls:'turn:relay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+    {urls:'turn:relay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
   ]}
 };
 let peer=null,conn=null,isHost=false,roomCode='',netStarted=false,startSent=false;
 let oppName='';
+let pingTimer=null,openTimer=null;
+function clearNetTimers(){
+  if(pingTimer){clearInterval(pingTimer);pingTimer=null}
+  if(openTimer){clearTimeout(openTimer);openTimer=null}
+}
 function myName(){return (document.getElementById('nickInput').value||'').trim().slice(0,8)}
 function myTag(){return playMode==='pvp'?(myName()||(isHost?'PLAYER 1':'PLAYER 2')):'YOU'}
 function oppTag(){return playMode==='pvp'?(oppName||(isHost?'PLAYER 2':'PLAYER 1')):'CPU'}
@@ -705,6 +720,7 @@ function netSend(msg){
   if(conn&&conn.open){try{conn.send(msg)}catch(e){console.warn('send',e)}}
 }
 function netDestroy(){
+  clearNetTimers();
   netStarted=false;startSent=false;
   try{if(conn){conn.close()}}catch(e){}
   conn=null;
@@ -726,6 +742,7 @@ function whenOpen(c,fn){
 }
 function wireConn(c){
   conn=c;
+  // 二重登録防止
   c.on('data',onNetData);
   c.on('close',()=>{
     if(state!=='title'&&state!=='over'){
@@ -734,7 +751,11 @@ function wireConn(c){
     }else if(!netStarted&&isHost&&conn===c){
       // 相手が開始前に離脱/接続失敗 → 同じルームで再び待機
       conn=null;
+      clearNetTimers();
       setNetWait(true,'WAITING FOR PLAYER',roomCode);
+    }else if(!netStarted&&!isHost){
+      // ジョイン側が開始前に切れた → 再試行は上位ロジックに任せる
+      conn=null;
     }
   });
   c.on('error',e=>console.warn('conn error',e));
@@ -743,6 +764,7 @@ function wireConn(c){
 function bootGameFromNet(asHost,hostIsFirst){
   if(netStarted)return;
   netStarted=true;
+  clearNetTimers();
   me=(asHost===!!hostIsFirst)?1:2;
   $('title').classList.add('hidden');$('game').classList.remove('hidden');document.body.classList.add('playing');
   setNetWait(false);
@@ -750,10 +772,27 @@ function bootGameFromNet(asHost,hostIsFirst){
 }
 function onNetData(msg){
   if(!msg||!msg.type)return;
-  if(msg.type==='start'){if(!netStarted)applySize([2,4,6].includes(msg.size)?msg.size:4);oppName=(msg.hostName||'').slice(0,8);bootGameFromNet(false,!!msg.hostIsFirst);return}
+  if(msg.type==='start'){
+    if(!netStarted){
+      applySize([2,4,6].includes(msg.size)?msg.size:4);
+      oppName=(msg.hostName||'').slice(0,8);
+      bootGameFromNet(false,!!msg.hostIsFirst);
+    }
+    return;
+  }
   if(msg.type==='ping'){
-    if(isHost&&!netStarted&&!startSent){oppName=(msg.name||'').slice(0,8);hostStartGame()}
-    netSend({type:'pong'});return
+    if(isHost&&!netStarted&&!startSent){
+      oppName=(msg.name||'').slice(0,8);
+      hostStartGame();
+    }
+    // 既に開始済みでも pong を返し、相手の待ちを解く
+    netSend({type:'pong'});
+    return;
+  }
+  if(msg.type==='pong'){
+    // ジョイン側の待機表示を更新
+    if(!isHost&&!netStarted) setNetWait(true,'HOST READY — STARTING…',roomCode);
+    return;
   }
   if(msg.type==='move'){netQueue.push(msg);pumpNet()}
 }
@@ -778,14 +817,26 @@ function genRoomCode(){
 }
 
 function hostStartGame(){
+  if(startSent||netStarted)return;
   const hostIsFirst=Math.random()<0.5;
   startSent=true;
   setNetWait(true,'STARTING…',roomCode);
-  netSend({type:'start',hostIsFirst,hostName:myName(),size:N});
-  setTimeout(()=>bootGameFromNet(true,hostIsFirst),120);
+  // 接続が開くまで少し待ってから送る（稀なレース対策）
+  const sendStart=()=>{
+    if(!conn||!conn.open){
+      // まだ open 前なら短時間リトライ
+      setTimeout(()=>{ if(conn&&conn.open) netSend({type:'start',hostIsFirst,hostName:myName(),size:N}); },80);
+    }else{
+      netSend({type:'start',hostIsFirst,hostName:myName(),size:N});
+    }
+  };
+  sendStart();
+  // 念のため再送（パケット欠落対策）
+  setTimeout(sendStart,250);
+  setTimeout(sendStart,700);
+  setTimeout(()=>bootGameFromNet(true,hostIsFirst),180);
 }
 function makePeer(id){
-  // default PeerJS cloud (omit host → uses built-in 0.peerjs.com)
   return id?new Peer(id,PEER_OPTS):new Peer(PEER_OPTS);
 }
 function startHost(code){
@@ -801,26 +852,45 @@ function startHost(code){
     setNetWait(true,'PEER CREATE FAILED','');
     return;
   }
+  // シグナリングサーバに繋がらない場合のタイムアウト
+  openTimer=setTimeout(()=>{
+    if(!peer||netStarted)return;
+    if(peer.open)return;
+    setNetWait(true,'SERVER TIMEOUT — RETRY','');
+    setTimeout(()=>{setNetWait(false);netDestroy()},2500);
+  },18000);
   peer.on('open',()=>{
+    clearTimeout(openTimer);openTimer=null;
     setNetWait(true,'WAITING FOR PLAYER',code);
   });
   peer.on('connection',c=>{
+    if(netStarted){try{c.close()}catch(e){}return}
+    // 既に別接続がある場合は新しい方を優先（再接続）
+    if(conn&&conn!==c&&!netStarted){try{conn.close()}catch(e){}}
     setNetWait(true,'PLAYER FOUND…',code);
     wireConn(c);
     const t=setTimeout(()=>{
       if(!c.open&&!netStarted){
         try{c.close()}catch(e){}
+        if(conn===c)conn=null;
         setNetWait(true,'WAITING FOR PLAYER',code);
       }
     },25000);
     whenOpen(c,()=>{
       clearTimeout(t);
       setNetWait(true,'LINKED — WAITING NAME',code);
+      // ジョイン側の ping が欠落しても、こちらから問いかけて開始できるようにする
+      // （ジョインは ping を送る想定。届いたら hostStartGame）
     });
   });
   peer.on('error',err=>{
     const t=(err&&err.type)||String(err);
     console.error('host peer error',err);
+    // 一時的なネットワークエラーは破棄しない（disconnected で再接続を試みる）
+    if(t==='network'||t==='server-error'||t==='socket-error'){
+      setNetWait(true,'NETWORK ISSUE…',code);
+      return;
+    }
     if(t==='unavailable-id'){
       setNetWait(true,'CODE IN USE — JOIN INSTEAD',code);
     }else{
@@ -829,7 +899,7 @@ function startHost(code){
     setTimeout(()=>{setNetWait(false);netDestroy()},2500);
   });
   peer.on('disconnected',()=>{
-    if(!netStarted)try{peer.reconnect()}catch(e){}
+    if(!netStarted&&peer)try{peer.reconnect()}catch(e){}
   });
 }
 function startJoin(code){
@@ -845,43 +915,88 @@ function startJoin(code){
     setNetWait(true,'PEER CREATE FAILED','');
     return;
   }
-  let tries=0,curFail=null;
+  let tries=0,curFail=null,joining=false;
   const tryConnect=()=>{
-    if(!peer||netStarted)return;
+    if(!peer||netStarted||!peer.open)return;
+    if(joining)return;
+    joining=true;
     tries++;
-    setNetWait(true,tries===1?'JOINING ROOM':'RETRY '+tries+'/12',code);
+    setNetWait(true,tries===1?'JOINING ROOM':'RETRY '+tries+'/15',code);
     let settled=false;
     const c=peer.connect('otr-'+code,{reliable:true,serialization:'json'});
     const fail=why=>{
       if(settled||netStarted)return;
       settled=true;
+      joining=false;
       try{c.close()}catch(e){}
       console.warn('join fail',why);
-      if(tries<12)setTimeout(tryConnect,800);
+      if(tries<15)setTimeout(tryConnect,600+Math.min(tries,8)*150);
       else{
         setNetWait(true,'CANNOT JOIN — HOST FIRST?',code);
         setTimeout(()=>{setNetWait(false);netDestroy()},3000);
       }
     };
     curFail=fail;
-    const timer=setTimeout(()=>fail('timeout'),20000);
+    const timer=setTimeout(()=>fail('timeout'),12000);
     c.on('open',()=>{
-      if(settled)return;settled=true;clearTimeout(timer);
+      if(settled||netStarted)return;
+      settled=true;joining=false;clearTimeout(timer);
       wireConn(c);
       setNetWait(true,'CONNECTED — WAITING',code);
-      netSend({type:'ping',name:myName()});
+      // ping を定期送出（最初の1通が欠落してもホストが開始できるように）
+      const sendPing=()=>{
+        if(netStarted||!conn||!conn.open)return;
+        netSend({type:'ping',name:myName()});
+      };
+      sendPing();
+      clearNetTimers();
+      pingTimer=setInterval(sendPing,800);
+      // ホストが応答しない場合の上限
+      openTimer=setTimeout(()=>{
+        if(netStarted)return;
+        setNetWait(true,'HOST NO RESPONSE',code);
+        try{c.close()}catch(e){}
+        // 再試行に回す
+        if(tries<15){
+          joining=false;
+          setTimeout(tryConnect,500);
+        }else{
+          setTimeout(()=>{setNetWait(false);netDestroy()},2500);
+        }
+      },20000);
     });
-    c.on('error',e=>fail(e));
+    c.on('error',e=>fail(e&&e.type?e.type:e));
   };
+  openTimer=setTimeout(()=>{
+    if(!peer||netStarted)return;
+    if(peer.open)return;
+    setNetWait(true,'SERVER TIMEOUT — RETRY','');
+    setTimeout(()=>{setNetWait(false);netDestroy()},2500);
+  },18000);
   peer.on('open',()=>{
+    if(openTimer){clearTimeout(openTimer);openTimer=null}
     setNetWait(true,'JOINING ROOM',code);
     tryConnect();
   });
   peer.on('error',err=>{
     console.error('join peer error',err);
-    if(err&&err.type==='peer-unavailable'&&curFail){curFail('unavailable');return}
-    setNetWait(true,'JOIN ERROR: '+((err&&err.type)||err),'');
+    const t=(err&&err.type)||'';
+    // ホスト未起動は正常なリトライ対象
+    if(t==='peer-unavailable'){
+      if(curFail)curFail('unavailable');
+      else if(!netStarted) setTimeout(tryConnect,800);
+      return;
+    }
+    // 一時的エラーは表示のみ
+    if(t==='network'||t==='server-error'||t==='socket-error'){
+      setNetWait(true,'NETWORK ISSUE…',code);
+      return;
+    }
+    setNetWait(true,'JOIN ERROR: '+(t||err),'');
     setTimeout(()=>{setNetWait(false);netDestroy()},2500);
+  });
+  peer.on('disconnected',()=>{
+    if(!netStarted&&peer)try{peer.reconnect()}catch(e){}
   });
 }
 const ONLINE_ROOM='OTLOBBY';
@@ -909,7 +1024,7 @@ function onlineTry(tries){
   try{p=makePeer()}catch(e){setNetWait(true,'PEER CREATE FAILED','');return}
   peer=p;
   let settled=false,timer=null;
-  const finish=()=>{settled=true;clearTimeout(timer)};
+  const finish=()=>{settled=true;if(timer)clearTimeout(timer);timer=null};
   const retryLater=()=>setTimeout(()=>onlineTry(tries+1),300+Math.random()*700);
   // nobody is hosting the lobby yet -> become the host
   const hostNow=()=>{
@@ -958,7 +1073,10 @@ function onlineTry(tries){
         }
       });
       setNetWait(true,'MATCH FOUND',room);
-      netSend({type:'ping',name:myName()});
+      const sendPing=()=>{if(!netStarted&&conn&&conn.open)netSend({type:'ping',name:myName()})};
+      sendPing();
+      clearNetTimers();
+      pingTimer=setInterval(sendPing,800);
     });
     c.on('error',()=>{});
   });
