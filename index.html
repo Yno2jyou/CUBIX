@@ -1124,14 +1124,18 @@ function draw(now){
   hits=[];
   const map=stickerMap();
   let targetsSet=new Set(), bestTargets=new Set();
+  // 合法手の白点は常に表示。黄色は「今手番の人間が厳密に劣勢」のときだけ
+  // CPU手番は myTurn() が false。優勢・同数は bestTargets を空のまま
+  // cpu / local / online 共通
   if(myTurn()&&mode==='MOVE'&&!pending.length){
     const b=boardNow(), legals=places(b,me);
     targetsSet=new Set(legals.map(i=>map[i]));
     if(legals.length){
-      let maxF=0;
-      const scores=legals.map(s=>{const f=flips(b,s,me).length; if(f>maxF)maxF=f; return f});
       const n=count(b);
-      if(n[me]<n[3-me]){  // 劣勢のプレイヤーのみ（CPUは state!==player なので対象外）
+      const behind=n[me]<n[3-me]; // 負けている側のみ（勝ち・同数は光らない）
+      if(behind){
+        let maxF=0;
+        const scores=legals.map(s=>{const f=flips(b,s,me).length; if(f>maxF)maxF=f; return f});
         for(let i=0;i<legals.length;i++) if(scores[i]===maxF) bestTargets.add(map[legals[i]]);
       }
     }
