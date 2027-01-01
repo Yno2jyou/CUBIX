@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="cubix-build" content="cubix-1798825845-288121">
+<meta name="cubix-build" content="cubix-1798826125-288653">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -686,22 +686,39 @@ const engineState=()=>({b:boardNow(),turn,rot:rotLeft.slice(),last:lastRot,ply,p
 let prevBoard=null,turnBoard=null;   // 相手の手番の前 / 今の手番の開始時
 let pending=[],pendingSnap=null;     // 確定前の回転
 /* ---------- multiplayer (PeerJS) ---------- */
-/* PeerJS 公式クラウドはデフォルトのまま使う（host/port を明示すると環境によって失敗することがある） */
-const PEER_OPTS={
-  debug:2,
-  config:{iceServers:[
-    {urls:'stun:stun.l.google.com:19302'},
-    {urls:'stun:stun1.l.google.com:19302'},
-    {urls:'stun:stun.cloudflare.com:3478'},
-    {urls:'stun:stun.services.mozilla.com'},
-    {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
-    {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
-    {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
-  ]}
-};
+/*
+  同一Wi-Fiで失敗し、片方がモバイルだと成功する典型パターン:
+  - ルータのクライアント分離 / ヘアピンNAT非対応で「LAN内直結」が死ぬ
+  - その場合は TURN 中継（relay）が必要
+  対策: 通常ICEで試し、失敗が続いたら iceTransportPolicy:'relay' で Peer を作り直す
+*/
+const ICE_SERVERS=[
+  {urls:'stun:stun.l.google.com:19302'},
+  {urls:'stun:stun1.l.google.com:19302'},
+  {urls:'stun:stun2.l.google.com:19302'},
+  {urls:'stun:stun.cloudflare.com:3478'},
+  // TURN（同一LAN失敗時の逃げ道）。公開リレーは混雑しうるが無いより良い
+  {urls:'turn:openrelay.metered.ca:80',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:openrelay.metered.ca:80?transport=tcp',username:'openrelayproject',credential:'openrelayproject'},
+  {urls:['turn:relay.metered.ca:80','turn:relay.metered.ca:443'],username:'openrelayproject',credential:'openrelayproject'},
+  {urls:'turn:relay.metered.ca:443?transport=tcp',username:'openrelayproject',credential:'openrelayproject'}
+];
+function peerOpts(relayOnly){
+  return {
+    debug:1,
+    config:{
+      iceServers:ICE_SERVERS,
+      iceTransportPolicy: relayOnly ? 'relay' : 'all',
+      iceCandidatePoolSize:10
+    }
+  };
+}
 let peer=null,conn=null,isHost=false,roomCode='',netStarted=false,startSent=false;
 let oppName='';
 let pingTimer=null,openTimer=null,hostKickTimer=null;
+let useRelayOnly=false; // 同一LAN失敗後に true
 function clearNetTimers(){
   if(pingTimer){clearInterval(pingTimer);pingTimer=null}
   if(openTimer){clearTimeout(openTimer);openTimer=null}
@@ -716,7 +733,7 @@ function netSend(msg){
 }
 function netDestroy(){
   clearNetTimers();
-  netStarted=false;startSent=false;
+  netStarted=false;startSent=false;useRelayOnly=false;
   try{if(conn){conn.close()}}catch(e){}
   conn=null;
   try{if(peer){peer.destroy()}}catch(e){}
@@ -775,7 +792,6 @@ function onNetData(msg){
   if(msg.type==='ping'){
     if(isHost&&!netStarted){
       if(msg.name)oppName=String(msg.name).slice(0,8);
-      // ping が来たらすぐ開始（複数回来ても hostStartGame 内でガード）
       hostStartGame();
     }
     netSend({type:'pong'});
@@ -814,7 +830,6 @@ function hostStartGame(){
   setNetWait(true,'STARTING…',roomCode);
   const payload={type:'start',hostIsFirst,hostName:myName(),size:N};
   const sendStart=()=>{ if(conn&&conn.open) try{conn.send(payload)}catch(e){console.warn(e)} };
-  // open 前なら少し待ってから送る
   whenOpen(conn,()=>{
     sendStart();
     setTimeout(sendStart,200);
@@ -823,12 +838,11 @@ function hostStartGame(){
     setTimeout(()=>bootGameFromNet(true,hostIsFirst),250);
   });
 }
-function makePeer(id){
-  // 公式クラウド（引数なし / id のみ）
+function makePeer(id,relayOnly){
+  const opts=peerOpts(!!relayOnly);
   try{
-    return id?new Peer(String(id),PEER_OPTS):new Peer(PEER_OPTS);
+    return id?new Peer(String(id),opts):new Peer(opts);
   }catch(e){
-    // オプション無しで再試行
     return id?new Peer(String(id)):new Peer();
   }
 }
@@ -839,10 +853,11 @@ function startHost(code){
     return;
   }
   netDestroy();
-  playMode='pvp';isHost=true;roomCode=code;
+  playMode='pvp';isHost=true;roomCode=code;useRelayOnly=false;
   setNetWait(true,'CONNECTING TO SERVER…',code);
+  // ホストは最初から TURN 付き all。同一LAN対策で受信側もリレー候補を出せるようにする
   const peerId='cubix-'+code;
-  try{peer=makePeer(peerId)}catch(e){
+  try{peer=makePeer(peerId,false)}catch(e){
     setNetWait(true,'PEER CREATE FAILED','');
     return;
   }
@@ -854,7 +869,7 @@ function startHost(code){
   },20000);
   peer.on('open',id=>{
     clearTimeout(openTimer);openTimer=null;
-    console.log('[CUBIX] host open',id);
+    console.log('[CUBIX] host open',id,'relay',useRelayOnly);
     setNetWait(true,'WAITING FOR PLAYER',code);
   });
   peer.on('connection',c=>{
@@ -863,18 +878,15 @@ function startHost(code){
     if(conn&&conn!==c&&!netStarted){try{conn.close()}catch(e){}}
     setNetWait(true,'PLAYER FOUND…',code);
     wireConn(c);
-    // 接続が開いたら、ping が来なくても数秒後に開始（欠落対策）
     whenOpen(c,()=>{
       setNetWait(true,'LINKED — WAITING NAME',code);
       if(hostKickTimer)clearTimeout(hostKickTimer);
       hostKickTimer=setTimeout(()=>{
         if(!netStarted&&!startSent&&conn===c&&c.open){
-          console.log('[CUBIX] host kick-start without ping');
           hostStartGame();
         }
       },2500);
     });
-    // 接続が開かない場合は待ちに戻す
     setTimeout(()=>{
       if(!netStarted&&conn===c&&!c.open){
         try{c.close()}catch(e){}
@@ -892,30 +904,14 @@ function startHost(code){
       return;
     }
     if(t==='unavailable-id'){
-      // 同じコードが残っている → 少し待って別ID接尾辞で再作成
-      setNetWait(true,'CODE BUSY — RETRYING',code);
-      setTimeout(()=>{
-        if(netStarted)return;
-        try{if(peer)peer.destroy()}catch(e){}
-        peer=null;
-        try{
-          peer=makePeer(peerId+'-'+Math.random().toString(36).slice(2,5));
-        }catch(e){
-          setNetWait(true,'CODE IN USE — PICK OTHER',code);
-          setTimeout(()=>{setNetWait(false);netDestroy()},2500);
-          return;
-        }
-        // 注意: JOIN は元コードを見るので、unavailable 時はユーザーに別コードを促す方が安全
-        setNetWait(true,'CODE IN USE — PICK OTHER',code);
-        setTimeout(()=>{setNetWait(false);netDestroy()},2500);
-      },500);
+      setNetWait(true,'CODE IN USE — PICK OTHER',code);
+      setTimeout(()=>{setNetWait(false);netDestroy()},2500);
       return;
     }
     setNetWait(true,'HOST ERROR: '+t,code);
     setTimeout(()=>{setNetWait(false);netDestroy()},3000);
   });
   peer.on('disconnected',()=>{
-    console.warn('[CUBIX] host disconnected');
     if(!netStarted&&peer&&!peer.destroyed)try{peer.reconnect()}catch(e){}
   });
 }
@@ -926,38 +922,40 @@ function startJoin(code){
     return;
   }
   netDestroy();
-  playMode='pvp';isHost=false;roomCode=code;
+  playMode='pvp';isHost=false;roomCode=code;useRelayOnly=false;
   setNetWait(true,'CONNECTING TO SERVER…',code);
-  try{peer=makePeer()}catch(e){
+  bootJoinPeer(code,false);
+}
+function bootJoinPeer(code,relayOnly){
+  useRelayOnly=!!relayOnly;
+  try{if(peer){peer.destroy()}}catch(e){}
+  peer=null;conn=null;
+  try{peer=makePeer(null,useRelayOnly)}catch(e){
     setNetWait(true,'PEER CREATE FAILED','');
     return;
   }
   let tries=0;
   let busy=false;
   const targetId='cubix-'+code;
+  const maxTries=useRelayOnly?25:18;
   const tryConnect=()=>{
     if(!peer||netStarted||peer.destroyed)return;
-    if(!peer.open){
-      // peer 自体がまだ open していない
-      setTimeout(tryConnect,400);
-      return;
-    }
+    if(!peer.open){ setTimeout(tryConnect,400); return; }
     if(busy)return;
     busy=true;
     tries++;
-    setNetWait(true, tries===1 ? 'SEARCHING HOST…' : ('SEARCHING… '+tries+'/40'), code);
+    const label=useRelayOnly
+      ? ('RELAY… '+tries+'/'+maxTries)
+      : (tries===1 ? 'SEARCHING HOST…' : ('SEARCHING… '+tries+'/'+maxTries));
+    setNetWait(true,label,code);
     let settled=false;
     let c;
     try{
       c=peer.connect(targetId,{reliable:true,serialization:'json'});
     }catch(e){
       busy=false;
-      console.warn('connect throw',e);
-      if(tries<40)setTimeout(tryConnect,700);
-      else{
-        setNetWait(true,'CANNOT FIND HOST',code);
-        setTimeout(()=>{setNetWait(false);netDestroy()},3000);
-      }
+      if(tries<maxTries)setTimeout(tryConnect,700);
+      else failAll();
       return;
     }
     const fail=why=>{
@@ -965,20 +963,27 @@ function startJoin(code){
       settled=true;
       busy=false;
       try{if(c)c.close()}catch(e){}
-      console.warn('[CUBIX] join fail',why,'try',tries);
-      if(tries<40)setTimeout(tryConnect,500+Math.min(tries,20)*100);
-      else{
-        setNetWait(true,'CANNOT FIND HOST — HOST FIRST?',code);
-        setTimeout(()=>{setNetWait(false);netDestroy()},4000);
-      }
+      console.warn('[CUBIX] join fail',why,'try',tries,'relay',useRelayOnly);
+      if(tries<maxTries)setTimeout(tryConnect,450+Math.min(tries,15)*80);
+      else failAll();
     };
-    const timer=setTimeout(()=>fail('timeout'),8000);
+    const failAll=()=>{
+      // 通常ICEでダメなら TURN 強制でもう一度 Peer を作り直す（同一Wi-Fi対策）
+      if(!useRelayOnly){
+        setNetWait(true,'LAN BLOCKED — TRYING RELAY',code);
+        setTimeout(()=>bootJoinPeer(code,true),600);
+        return;
+      }
+      setNetWait(true,'CANNOT FIND HOST — HOST FIRST?',code);
+      setTimeout(()=>{setNetWait(false);netDestroy()},4000);
+    };
+    const timer=setTimeout(()=>fail('timeout'),useRelayOnly?10000:7000);
     c.on('open',()=>{
       if(settled||netStarted)return;
       settled=true;busy=false;clearTimeout(timer);
-      console.log('[CUBIX] join connected');
+      console.log('[CUBIX] join connected relay=',useRelayOnly);
       wireConn(c);
-      setNetWait(true,'CONNECTED — HANDSHAKE',code);
+      setNetWait(true, useRelayOnly ? 'RELAY LINKED' : 'CONNECTED — HANDSHAKE', code);
       const sendPing=()=>{
         if(netStarted||!conn||!conn.open)return;
         try{conn.send({type:'ping',name:myName()})}catch(e){}
@@ -986,18 +991,15 @@ function startJoin(code){
       sendPing();
       clearNetTimers();
       pingTimer=setInterval(sendPing,600);
-      // ホストから start が来ない場合
       openTimer=setTimeout(()=>{
         if(netStarted)return;
         setNetWait(true,'HOST NO RESPONSE — RETRY',code);
         try{c.close()}catch(e){}
         conn=null;
-        if(tries<40){
+        if(tries<maxTries){
           busy=false;
           setTimeout(tryConnect,400);
-        }else{
-          setTimeout(()=>{setNetWait(false);netDestroy()},2500);
-        }
+        }else failAll();
       },15000);
     });
     c.on('error',e=>fail((e&&e.type)||e||'conn-error'));
@@ -1005,24 +1007,26 @@ function startJoin(code){
   openTimer=setTimeout(()=>{
     if(netStarted)return;
     if(peer&&peer.open)return;
-    setNetWait(true,'SERVER TIMEOUT — CHECK NET','');
-    setTimeout(()=>{setNetWait(false);netDestroy()},3000);
-  },20000);
+    // シグナリング自体が死んでいる
+    if(!useRelayOnly){
+      setNetWait(true,'SERVER TIMEOUT — TRYING RELAY',code);
+      setTimeout(()=>bootJoinPeer(code,true),500);
+    }else{
+      setNetWait(true,'SERVER TIMEOUT — CHECK NET','');
+      setTimeout(()=>{setNetWait(false);netDestroy()},3000);
+    }
+  },18000);
   peer.on('open',id=>{
     if(openTimer){clearTimeout(openTimer);openTimer=null}
-    console.log('[CUBIX] join peer open',id);
-    setNetWait(true,'SEARCHING HOST…',code);
+    console.log('[CUBIX] join peer open',id,'relay',useRelayOnly);
+    setNetWait(true, useRelayOnly ? 'RELAY MODE…' : 'SEARCHING HOST…', code);
     tries=0;
     tryConnect();
   });
   peer.on('error',err=>{
     const t=(err&&err.type)||'';
     console.error('[CUBIX] join peer error',t,err);
-    // ホスト未在は想定内 → 接続リトライに任せる
-    if(t==='peer-unavailable'){
-      // connect 側の fail に任せる。ここでは何もしない（destroy しない）
-      return;
-    }
+    if(t==='peer-unavailable')return; // ホスト未起動はリトライ任せ
     if(t==='network'||t==='server-error'||t==='socket-error'||t==='socket-closed'){
       setNetWait(true,'NETWORK ISSUE…',code);
       try{if(peer&&!peer.destroyed)peer.reconnect()}catch(e){}
@@ -1032,7 +1036,6 @@ function startJoin(code){
     setTimeout(()=>{setNetWait(false);netDestroy()},3000);
   });
   peer.on('disconnected',()=>{
-    console.warn('[CUBIX] join disconnected');
     if(!netStarted&&peer&&!peer.destroyed)try{peer.reconnect()}catch(e){}
   });
 }
@@ -1055,10 +1058,10 @@ function onlineTry(tries){
     return;
   }
   netDestroy();
-  playMode='pvp';roomCode=room;
+  playMode='pvp';roomCode=room;useRelayOnly=false;
   setNetWait(true,tries?'MATCHING… '+(tries+1):'MATCHING…',room);
   let p;
-  try{p=makePeer()}catch(e){setNetWait(true,'PEER CREATE FAILED','');return}
+  try{p=makePeer(null,false)}catch(e){setNetWait(true,'PEER CREATE FAILED','');return}
   peer=p;
   let settled=false,timer=null;
   const finish=()=>{settled=true;if(timer)clearTimeout(timer);timer=null};
@@ -1069,7 +1072,7 @@ function onlineTry(tries){
     try{p.destroy()}catch(e){}
     if(peer===p)peer=null;
     let h;
-    try{h=makePeer('cubix-'+room)}catch(e){setNetWait(true,'PEER CREATE FAILED','');return}
+    try{h=makePeer('cubix-'+room,false)}catch(e){setNetWait(true,'PEER CREATE FAILED','');return}
     peer=h;isHost=true;
     setNetWait(true,'WAITING FOR PLAYER',room);
     h.on('connection',c=>{
