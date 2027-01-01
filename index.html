@@ -156,9 +156,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
   <div class="panel">
     <div class="sec">BOARD</div>
     <div class="row">
+      <button id="sz2" class="btn sm">2×2</button>
       <button id="sz4" class="btn sm on">4×4</button>
       <button id="sz6" class="btn sm">6×6</button>
-      <button id="sz8" class="btn sm">8×8</button>
     </div>
     <div class="sec">VS CPU</div>
     <div class="row">
@@ -233,7 +233,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
   <div style="max-width:420px;font-size:14px;line-height:1.9">
     <b>勝ち方</b><br>終了時に、盤全体の石が多いほうが勝ち。同数は引き分け。<br><br>
     <b>ATTACK</b><br>石を1個置き、相手の石をはさんで裏返す。<br><br>
-    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。小・中・大は<span id="rNeed">5・10・15</span>枚で発動できる（4×4の値）。立方体が回ったあと、はさんだ石を裏返す。<br>小: 回転1回まで・5枚まで<br>中: 回転2回まで・10枚まで<br>大: 回転5回まで・枚数無制限（劣勢のときだけ。そうでなければ中になる）<br>6×6と8×8は枚数が増える。使うとパワーは0に戻る。<br><br>
+    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。小・中・大は<span id="rNeed">5・10・15</span>枚で発動できる（選んだ盤の値）。立方体が回ったあと、はさんだ石を裏返す。<br>小: 回転1回まで・5枚まで<br>中: 回転2回まで・15枚まで<br>大: 回転30回まで・枚数無制限。いちばん多く裏返せる回数だけ回し、それでも足りなければ追加で裏返して必ず逆転する（勝っているときは中になる）<br>使うとパワーは0に戻る。<br><br>
     <b>SHIFT</b><br>石を置ける場所がないときは、立方体が自動で回る（ふつうは1回、足りなければ2回）。<br><br>
     <b>終了</b><br>盤が埋まる、石が片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、石が多いほうが勝ち。<br><br>
     <button id="helpClose" class="btn sm">CLOSE</button>
@@ -702,7 +702,7 @@ function bootGameFromNet(asHost,hostIsFirst){
 }
 function onNetData(msg){
   if(!msg||!msg.type)return;
-  if(msg.type==='start'){if(!netStarted)applySize([4,6,8].includes(msg.size)?msg.size:4);oppName=(msg.hostName||'').slice(0,8);bootGameFromNet(false,!!msg.hostIsFirst);return}
+  if(msg.type==='start'){if(!netStarted)applySize([2,4,6].includes(msg.size)?msg.size:4);oppName=(msg.hostName||'').slice(0,8);bootGameFromNet(false,!!msg.hostIsFirst);return}
   if(msg.type==='ping'){
     if(isHost&&!netStarted&&!startSent){oppName=(msg.name||'').slice(0,8);hostStartGame()}
     netSend({type:'pong'});return
@@ -717,7 +717,7 @@ function pumpNet(){
   const m=netQueue.shift().m;
   const st=engineState();
   if(Array.isArray(m.rs)){
-    if(m.rs.length&&pow[turn]>=NEED&&m.rs.length<=TIERS[tierOf(boardNow(),turn,pow[turn])].rot&&m.rs.every(r=>ROTS[r]))special(m.rs,turn);
+    if(pow[turn]>=NEED&&m.rs.length<=TIERS[tierOf(boardNow(),turn,pow[turn])].rot&&m.rs.every(r=>ROTS[r]))special(m.rs,turn);
     return;
   }
   const ok=genMoves(st).find(x=>!x.rs&&x.t===m.t&&x.pass===m.pass);
@@ -1460,9 +1460,9 @@ function applySize(n){
     resetCubies();placePieces();layoutCube();demoStart();
     $('rNeed').textContent=NEED+'・'+NEED*2+'・'+NEED*3;$('rPly').textContent=PLY_MAX;
   }
-  for(const k of [4,6,8])$('sz'+k).classList.toggle('on',k===n);
+  for(const k of [2,4,6])$('sz'+k).classList.toggle('on',k===n);
 }
-for(const k of [4,6,8])$('sz'+k).onclick=()=>{ensureAudio();applySize(k);SND.ui()};
+for(const k of [2,4,6])$('sz'+k).onclick=()=>{ensureAudio();applySize(k);SND.ui()};
 $('lvEASY').onclick=()=>startCpu('EASY');
 $('lvNORMAL').onclick=()=>startCpu('NORMAL');
 $('lvHARD').onclick=()=>startCpu('HARD');
@@ -1523,13 +1523,30 @@ addEventListener('keydown',e=>{
 let NEED=5;
 let pow=[0,0,0],fx=[],shake=0,banner=null,noiseBuf=null;
 /* 回転列の探索(ビームサーチ)。回し終えてから一度だけ裏返す */
-/* SPECIALは3段階: 小・中・大。大は劣勢のときだけ(そうでなければ中) */
-const TIERS=[null,{name:'小',rot:1,cap:5},{name:'中',rot:2,cap:10},{name:'大',rot:5,cap:Infinity}];
+/* SPECIALは3段階: 小・中・大。大は勝っていないときだけ(勝っていれば中)。大は必ず逆転する */
+const TIERS=[null,{name:'小',rot:1,cap:5},{name:'中',rot:2,cap:15},{name:'大',rot:30,cap:Infinity}];
 const lvOf=p=>Math.min(3,Math.floor(p/NEED));
 const lead=(b,side)=>{const n=count(b);return n[side]-n[3-side]};
-const tierOf=(b,side,p)=>lvOf(p)===3&&lead(b,side)>=0?2:lvOf(p);
-const capOf=lv=>Math.ceil(TIERS[lv].cap*N/4);
-const strike=(b,side,lv)=>{const x=b.slice();for(const i of caught(b,side).slice(0,capOf(lv)))x[i]=DISC[side];return x};
+const tierOf=(b,side,p)=>lvOf(p)===3&&lead(b,side)>0?2:lvOf(p);
+/* このSPECIALで裏返るマス。大は、はさむだけで逆転できなければ追加で裏返す */
+function breaks(b,side,lv){
+  const list=caught(b,side).slice(0,TIERS[lv].cap);
+  if(lv<3)return list;
+  const n=count(b);
+  let extra=Math.floor((n[3-side]-n[side]-2*list.length)/2)+1;   // 逆転に足りない枚数
+  if(extra<=0)return list;
+  /* 自分の石(裏返した石を含む)の隣から順に広げる */
+  const done=new Set(list),queue=list.slice();
+  for(let i=0;i<NCELL;i++)if(sideOf(b[i])===side)queue.push(i);
+  for(let h=0;h<queue.length&&extra>0;h++)for(const ray of ORTH[queue[h]]){
+    const t=ray[0];
+    if(extra>0&&sideOf(b[t])===3-side&&!done.has(t)){done.add(t);list.push(t);queue.push(t);extra--}
+  }
+  /* 空きマスで離れている石 */
+  for(let i=0;i<NCELL&&extra>0;i++)if(sideOf(b[i])===3-side&&!done.has(i)){done.add(i);list.push(i);extra--}
+  return list;
+}
+const strike=(b,side,lv)=>{const x=b.slice();for(const i of breaks(b,side,lv))x[i]=DISC[side];return x};
 /* CPUの使いどころ: 劣勢なら逆転できるときか大まで待つ。優勢なら中から */
 function cpuSpecial(b,side,p){
   const lv=tierOf(b,side,p);
@@ -1540,24 +1557,24 @@ function cpuSpecial(b,side,p){
   if(lead(b,side)<0)return lead(strike(spin(b,rs),side,lv),side)>0?rs:null;
   return lv>=2?rs:null;
 }
+/* 上限回数の中で、いちばん多く裏返せる回し方を探す(同じ枚数なら少ない回数) */
 function planSpecial(b,side,lv){
-  const diff=x=>{const n=count(x);return n[side]-n[3-side]};
-  const now=diff(b),behind=now<0,seen=new Set([b.join()]);
-  let front=[{b,rs:[]}],best={rs:null,d:now};
-  for(let depth=1;depth<=TIERS[lv].rot;depth++){
+  const {rot,cap}=TIERS[lv],goal=Math.min(cap,count(b)[3-side]);
+  const got=x=>Math.min(cap,caught(x,side).length);
+  const seen=new Set([b.join()]),width=N>4?16:N>2?30:60,end=Date.now()+1500;
+  let front=[{b,rs:[]}],best={rs:[],n:got(b)};
+  for(let depth=1;depth<=rot&&best.n<goal&&front.length&&Date.now()<end;depth++){
     const next=[];
     for(const x of front)for(let r=0;r<ROTS.length;r++){
       const nb=rotBoard(x.b,ROTS[r]),k=nb.join();
       if(seen.has(k))continue;seen.add(k);
-      const d=diff(strike(nb,side,lv));
-      next.push({b:nb,rs:x.rs.concat(r),d});
+      next.push({b:nb,rs:x.rs.concat(r),n:got(nb),t:Math.random()});
     }
-    next.sort((p,q)=>q.d-p.d);
-    if(next[0]&&next[0].d>best.d)best=next[0];
-    if(lv===3&&behind&&best.d>0)break;
-    front=next.slice(0,N>4?14:30);
+    next.sort((p,q)=>q.n-p.n||p.t-q.t);
+    if(next[0]&&next[0].n>best.n)best=next[0];
+    front=next.slice(0,width);
   }
-  return best.rs;
+  return best.n>0||lv===3?best.rs:null;
 }
 /* 回転・SPECIALの重低音 */
 function boom(vol,dur,freq,delay){
@@ -1739,18 +1756,18 @@ function tour(list,side,big,placed){
 function special(rs,side){
   const lv=tierOf(boardNow(),side,pow[side]);
   pow[side]=0;state='busy';clearSel();hoverSt=null;lastMarks=new Set();setUI();
-  banner={text:'SPECIAL '+TIERS[lv].name+' ×'+rs.length,at:performance.now()};
+  banner={text:'SPECIAL '+TIERS[lv].name+(rs.length?' ×'+rs.length:''),at:performance.now()};
   boom(.4,1,60);play('air',0,.9,.7,.6);
   const g=gen;
   const next=i=>{
     if(g!==gen)return;
     if(i>=rs.length){
-      const list=caught(boardNow(),side).slice(0,capOf(lv)),t=performance.now();
+      const list=breaks(boardNow(),side,lv),t=performance.now();
       if(list.length){banner={text:list.length+' BREAK!!',at:t};boom(.5,1.2,55)}
       lastRot=-1;later(endTurn,tour(list,side,true));setUI();return;
     }
     const r=ROTS[rs[i]];boom(.22,.2,90+i*12);
-    startRot(r.axis,r.layer,r.dir,()=>next(i+1),Math.max(170,340-i*30));
+    startRot(r.axis,r.layer,r.dir,()=>next(i+1),Math.max(110,340-i*30));
   };
   later(()=>next(0),600);
 }
@@ -1843,7 +1860,7 @@ function demoStart(){
       const rs=cpuSpecial(boardNow(),side,pw[side]),lv=tierOf(boardNow(),side,pw[side]);
       if(rs){
         pw[side]=0;boom(.4,1,60);play('air',0,.9,.7,.6);
-        spinSeq(rs,0,()=>{const l=caught(boardNow(),side).slice(0,capOf(lv));if(l.length)boom(.5,1.2,55);last=-1;wait(end,l.length?flip(l,undefined,true):0)});
+        spinSeq(rs,0,()=>{const l=breaks(boardNow(),side,lv);if(l.length)boom(.5,1.2,55);last=-1;wait(end,l.length?flip(l,undefined,true):0)});
         return;
       }
     }
