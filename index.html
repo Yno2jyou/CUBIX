@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>OTHELLO RUBIK</title>
+<title>CUBIX</title>
 <style>
 #rules.hidden{display:none!important}
 :root{--bg:#f5f5f3;--fg:#111;--mute:#8d8d89;--acc:#e5322d}
@@ -133,7 +133,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 .btn.icon{width:44px;height:36px;padding:0;display:flex;align-items:center;justify-content:center}
 #legend .g{width:64px;height:8px;border:1px solid #111;background:#fff;overflow:hidden}
 #legend .g i{display:block;height:100%;width:0;transition:width .5s}
-#legend i.hp{background:#111}#legend i.hp.low{background:var(--acc)}#legend i.pw{background:#e0a100}
+#legend i.pw{background:#e0a100}
 #legend .row{gap:8px}
 #modes #mRot.ready{background:#e0a100;color:#111;animation:rdy .8s infinite alternate}
 @keyframes rdy{to{box-shadow:0 0 18px #ffb300}}
@@ -149,8 +149,9 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 <canvas id="c"></canvas>
 
 <div id="title">
-  <h1>OTHELLO<span class="br"></span> RUBIK</h1>
+  <h1>CUBIX</h1>
   <div class="mid" aria-hidden="true"></div>
+  <div id="demoWin" class="hidden" role="status" style="position:fixed;left:0;right:0;top:44%;transform:translateY(-50%);padding:18px 8px;background:#111;color:#fff;text-align:center;font-weight:900;font-size:min(10vw,48px);letter-spacing:.12em;pointer-events:none;z-index:6"></div>
   <div class="panel">
     <div class="sec">BOARD</div>
     <div class="row">
@@ -215,12 +216,12 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
       <div class="row">
         <span class="who you">YOU</span>
         <span class="stat" id="pMarks">DISC 4</span>
-        <span class="g"><i class="hp" id="pHp"></i></span><span class="g"><i class="pw" id="pPw"></i></span>
+        <span class="g"><i class="pw" id="pPw"></i></span>
       </div>
       <div class="row">
         <span class="who cpu">CPU</span>
         <span class="stat" id="cMarks">DISC 4</span>
-        <span class="g"><i class="hp" id="cHp"></i></span><span class="g"><i class="pw" id="cPw"></i></span>
+        <span class="g"><i class="pw" id="cPw"></i></span>
       </div>
     </div>
     <button id="help" class="btn sm" style="pointer-events:auto">RULES</button>
@@ -233,8 +234,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
     <b>ATTACK</b><br>石を1個置き、相手の石をはさんで裏返す。<br><br>
     <b>SPECIAL</b><br>裏返した枚数でパワーがたまり、<span id="rNeed">10</span>枚分で発動できる。立方体が自動で回り、はさんだ石を一網打尽にする。不利なら石数を逆転するまで回り(最大8回転)、有利・互角なら5回転以内で最大の差を狙う。<br><br>
     <b>SHIFT</b><br>石を置ける場所がないときは、立方体が自動で回る（ふつうは1回、足りなければ2回）。<br><br>
-    <b>体力</b><br>手番が終わるたび、石の少ない側の体力が差に応じて減る。0になると負け。<br><br>
-    <b>終了</b><br>体力切れのほか、盤が埋まる、石が片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、石が多いほうが勝ち。<br><br>
+    <b>終了</b><br>盤が埋まる、石が片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、石が多いほうが勝ち。<br><br>
     <button id="helpClose" class="btn sm">CLOSE</button>
   </div>
 </div>
@@ -923,7 +923,7 @@ function onlineTry(tries){
 /* ---------- sound ---------- */
 let AC=null,soundOn=true;
 function tone(f1,f2,dur,type,vol,delay){
-  if(!AC||!soundOn)return;
+  if(!AC||!soundOn||AC.state!=='running')return;
   const t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();
   o.type=type||'square';
   o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+dur);
@@ -1246,7 +1246,7 @@ function stepBack(){
 function endTurn(){
   turn=3-turn;ply++;
   prevBoard=turnBoard;turnBoard=boardNow();
-  const ko=damage(),st=engineState(),o=ko||outcome(st);
+  const st=engineState(),o=outcome(st);
   if(o){endGame(o);return}
   const b=boardNow();
   const seq=places(b,turn).length||pow[turn]>=NEED?null:findShift(b,turn);
@@ -1284,14 +1284,17 @@ let cpuWorker=null,cpuWorkerTried=false;
 function getCpuWorker(){
   if(cpuWorkerTried)return cpuWorker;
   cpuWorkerTried=true;
+  cpuWorker=makeCpuWorker();
+  if(cpuWorker)cpuWorker.onerror=()=>{cpuWorker=null;if(state==='cpu'&&playMode==='cpu')cpuTurn()};
+  return cpuWorker;
+}
+function makeCpuWorker(){
   try{
     const src=$('main').textContent;
     const body=src.slice(src.indexOf('const AX='),src.lastIndexOf('/* =====',src.indexOf('PART 3 : VIEW')));
     const code=body+"\nonmessage=e=>{const d=e.data;setSize(d.n);postMessage({id:d.id,m:chooseMove(d.st,d.P,Math.random)})};";
-    cpuWorker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
-    cpuWorker.onerror=()=>{cpuWorker=null;if(state==='cpu'&&playMode==='cpu')cpuTurn()};
-  }catch(e){cpuWorker=null}
-  return cpuWorker;
+    return new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+  }catch(e){return null}
 }
 function cpuTurn(){
   if(state!=='cpu'||playMode!=='cpu')return;
@@ -1330,9 +1333,9 @@ function endGame(o){
   },700);
 }
 function startGame(){
-  gen++;pending=[];
+  gen++;demoStop();pending=[];shake=0;
   resetCubies();placePieces();anim=null;mode='MOVE';turn=1;ply=0;rotLeft=[0,ROT_MAX,ROT_MAX];lastRot=-1;
-  hp=[0,100,100];pow=[0,0,0];fx=[];banner=null;camTween=null;
+  pow=[0,0,0];fx=[];banner=null;camTween=null;
   history=[];netQueue=[];clearSel();lastMarks=new Set();winCell=null;hoverSt=null;camGoal=null;pendingGoal=null;camHold=0;
   state='busy';prevBoard=null;turnBoard=boardNow();
   /* 自分の陣地の面が正面になる向きで始める */
@@ -1351,7 +1354,7 @@ function startGame(){
   },1400);
 }
 function toTitle(){
-  camTween=null;gen++;netDestroy();
+  camTween=null;gen++;netDestroy();fx=[];shake=0;banner=null;userView=frontView();camGoal=null;pendingGoal=null;camVel=[0,0,0];orbPend=[0,0];
   playMode='cpu';
   resetCubies();placePieces();anim=null;state='title';clearSel();lastMarks=new Set();winCell=null;netQueue=[];
   $('result').classList.add('hidden');$('rules').classList.add('hidden');
@@ -1361,6 +1364,7 @@ function toTitle(){
   ['localBox','nickInput','btnOnlineStart'].forEach(id=>$(id).classList.add('hidden'));
   $('titleStatus').textContent='';
   layoutCube();
+  demoStart();
 }
 /* ---------- rotate-by-drag: which slice, which way ---------- */
 function solveRot(h,d){
@@ -1438,14 +1442,14 @@ function ensureAudio(){
 }
 function startCpu(lv){
   ensureAudio();SND.ui();
-  netDestroy();playMode='cpu';level=lv;me=Math.random()<0.5?1:2;
+  demoStop();netDestroy();playMode='cpu';level=lv;me=Math.random()<0.5?1:2;
   $('title').classList.add('hidden');$('game').classList.remove('hidden');
   startGame();
 }
 function applySize(n){
   if(n!==N){
     setSize(n);DISC_MODEL=buildDisc();D=13*n/4;NEED=n*5/2;
-    resetCubies();placePieces();layoutCube();
+    resetCubies();placePieces();layoutCube();demoStart();
     $('rNeed').textContent=NEED;$('rPly').textContent=PLY_MAX;
   }
   for(const k of [4,6,8])$('sz'+k).classList.toggle('on',k===n);
@@ -1509,7 +1513,7 @@ addEventListener('keydown',e=>{
 
 /* ===== ACTION: ゲージ / SPECIAL / 演出 ===== */
 let NEED=10;
-let hp=[0,100,100],pow=[0,0,0],fx=[],shake=0,banner=null,noiseBuf=null;
+let pow=[0,0,0],fx=[],shake=0,banner=null,noiseBuf=null;
 /* 回転列の探索(ビームサーチ)。回し終えてから一度だけ裏返す */
 function planSpecial(b,side){
   const diff=x=>{const n=count(x);return n[side]-n[3-side]};
@@ -1606,7 +1610,7 @@ function setup(){
   loadSfx();
 }
 function play(name,delay,vol,rate,send){
-  if(!AC||!soundOn)return;
+  if(!AC||!soundOn||AC.state!=='running')return;
   setup();
   if(!BUF[name]){ready.then(()=>{if(BUF[name])play(name,delay,vol,rate,send)});return}
   const t=AC.currentTime+Math.max(0,delay),src=AC.createBufferSource(),g=AC.createGain(),w=AC.createGain();
@@ -1731,14 +1735,6 @@ function useSpecial(){
   if(playMode==='pvp')netSend({type:'move',m:{rs}});
   special(rs,me);
 }
-function damage(){
-  const n=count(boardNow());
-  if(n[1]===n[2])return 0;
-  const low=n[1]<n[2]?1:2,raw=22*Math.abs(n[1]-n[2])/(n[1]+n[2]+N*N),d=N===4?Math.ceil(raw):raw*16/(N*N);   // 大きい盤は長丁場なので減りを緩く
-  hp[low]=Math.max(0,hp[low]-d);
-  play('hurt',0,1,1,.35);if(low===me)shake=Math.max(shake,10);
-  return hp[low]?0:3-low;
-}
 const baseUI=setUI;
 setUI=function(){
   baseUI();
@@ -1747,12 +1743,95 @@ setUI=function(){
   b.classList.toggle('ready',!b.disabled);
   b.querySelector('.cost').textContent=Math.floor(Math.min(1,pow[me]/NEED)*100)+'%';
   for(const [k,c] of [['p',me],['c',3-me]]){
-    $(k+'Hp').style.width=hp[c]+'%';$(k+'Hp').classList.toggle('low',hp[c]<=30);
     $(k+'Pw').style.width=Math.min(100,pow[c]/NEED*100)+'%';
   }
   if(state==='player')$('hint').textContent=ready?'SPECIAL 発動可能！':'白い点をタップしてATTACK';
 };
 $('mRot').onclick=()=>{SND.ui();useSpecial()};
+/* ===== トップ画面: HARD CPU同士の対戦(視点は回し続けるだけ) ===== */
+let demoId=0,demoWorker=null;
+function demoStop(){demoId++;document.getElementById('demoWin').classList.add('hidden');if(demoWorker){demoWorker.terminate();demoWorker=null}}
+function demoStart(){
+  demoStop();
+  const id=demoId,g=gen;
+  const live=()=>id===demoId&&g===gen&&state==='title';
+  const wait=(fn,ms)=>setTimeout(()=>{
+    if(!live()){if(id===demoId)demoStop();return}
+    if(document.hidden){wait(fn,500);return}
+    fn();
+  },ms);
+  let side,n,last,prevB,turnB,pw;
+  const reset=()=>{
+    $('demoWin').classList.add('hidden');
+    resetCubies();placePieces();anim=null;lastMarks=new Set();fx=[];
+    side=1;n=0;last=-1;pw=[0,0,0];prevB=null;turnB=boardNow();
+  };
+  const state_=()=>({b:boardNow(),turn:side,rot:[0,0,0],last,ply:n,prev:prevB});
+  const spinSeq=(rs,i,done)=>{
+    if(i>=rs.length){done();return}
+    const q=ROTS[rs[i]];
+    lastMarks=new Set(cubies.filter(c=>c.pos[q.axis]===q.layer).flatMap(c=>c.st));
+    startRot(q.axis,q.layer,q.dir,()=>{if(live())spinSeq(rs,i+1,done)});
+  };
+  /* 裏返し。戻り値は演出が終わるまでの時間(ms) */
+  const flip=(list,placed,big)=>{
+    const map=stickerMap(),t0=performance.now();let at=0;
+    lastMarks=new Set();
+    if(placed!==undefined){
+      const st=map[placed];
+      st.v=DISC[side];st.mt=t0;st.drop=t0;st.flip=false;lastMarks.add(st);
+      burst(st,t0+230,false);slam(.225);at=420;
+    }
+    list.forEach((i,k)=>{
+      const st=map[i];
+      st.v=DISC[side];st.mt=t0+at;st.flip=true;lastMarks.add(st);burst(st,t0+at+200,big);
+      snap(k,at/1000+.2,big);at+=flipGap(k);
+    });
+    if(list.length>1)finisher(at/1000-.1,big);
+    return at+700;
+  };
+  const end=()=>{
+    side=3-side;n++;prevB=turnB;turnB=boardNow();
+    if(outcome(state_())){
+      const w=winner(boardNow());
+      $('demoWin').textContent=w===3?'DRAW':w===1?'WINNER BLACK':'WINNER WHITE';$('demoWin').classList.remove('hidden');
+      w===3?SND.ui():SND.win();
+      wait(()=>{reset();wait(think,800)},3500);return;
+    }
+    const b=boardNow(),seq=places(b,side).length||pw[side]>=NEED?null:findShift(b,side);
+    if(seq){boom(.35,.5,65);spinSeq(seq,0,()=>{turnB=boardNow();wait(think,300)})}
+    else wait(think,300);
+  };
+  const act=m=>{
+    if(!m||m.pass){last=last===-2?-3:-2;if(last===-3)n=PLY_MAX;end();return}
+    last=-1;
+    if(m.rs){
+      spinSeq(m.rs,0,()=>{const l=caught(boardNow(),side);wait(end,l.length?flip(l):0)});
+    }else{
+      const l=flips(boardNow(),m.t,side);
+      pw[side]+=l.length;wait(end,flip(l,m.t));
+    }
+  };
+  const think=()=>{
+    if(pw[side]>=NEED){
+      const rs=planSpecial(boardNow(),side);
+      if(rs){
+        pw[side]=0;boom(.4,1,60);play('air',0,.9,.7,.6);
+        spinSeq(rs,0,()=>{const l=caught(boardNow(),side);if(l.length)boom(.5,1.2,55);last=-1;wait(end,l.length?flip(l,undefined,true):0)});
+        return;
+      }
+    }
+    const st=state_(),key=id+':'+n,local=()=>{if(live())act(chooseMove(st,{depth:2,noise:1,ms:500},Math.random))};
+    if(!demoWorker)demoWorker=makeCpuWorker();
+    if(!demoWorker){wait(local,100);return}
+    demoWorker.onerror=()=>{demoWorker=null;local()};
+    demoWorker.onmessage=e=>{if(e.data.id===key)wait(()=>act(e.data.m),150)};
+    demoWorker.postMessage({id:key,st,P:LEVELS.HARD,n:N});
+  };
+  reset();wait(think,600);
+}
+/* ブラウザは操作があるまで音を出せないので、最初の操作で有効にする */
+for(const ev of ['pointerdown','keydown','touchend'])addEventListener(ev,ensureAudio,{capture:true});
 /* ---------- main loop ---------- */
 let prev=performance.now();
 function loop(now){
@@ -1768,6 +1847,7 @@ function loop(now){
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
+demoStart();
 </script>
 </body>
 </html>
