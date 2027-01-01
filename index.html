@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="cubix-build" content="cubix-1798825623-286007">
+<meta name="cubix-build" content="cubix-1798825845-288121">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -1128,16 +1128,56 @@ function onlineTry(tries){
   });
 }
 /* ---------- sound ---------- */
-let AC=null,soundOn=true;
-/* 効果音はこのタブを表示している間だけ鳴らす */
+let AC=null,soundOn=true,audioUnlocked=false;
+/* ホーム画面(standalone)では visibility / pagehide の扱いがブラウザと違うので緩和する */
+const isStandalone=()=> (window.matchMedia&&window.matchMedia('(display-mode: standalone)').matches)
+  || window.navigator.standalone===true;
+const pageAudible=()=> !document.hidden || isStandalone();
 const LIVE=new Set();
 function track(n){LIVE.add(n);n.onended=()=>LIVE.delete(n)}
-function muteHidden(){for(const n of LIVE){try{n.stop()}catch(e){}}LIVE.clear();if(AC&&AC.state==='running')AC.suspend()}
-document.addEventListener('visibilitychange',()=>{if(document.hidden)muteHidden();else if(AC)AC.resume()});
-addEventListener('pagehide',muteHidden);
-addEventListener('pageshow',()=>{if(AC&&!document.hidden)AC.resume()});
+function stopLive(){for(const n of LIVE){try{n.stop()}catch(e){}}LIVE.clear()}
+function muteHidden(){
+  stopLive();
+  // standalone では background 移行時に suspend しすぎると復帰後に再開できない端末がある
+  // → タブブラウザのみ suspend。PWA は OS 側の停止に任せる
+  if(!isStandalone()&&AC&&AC.state==='running'){
+    try{AC.suspend()}catch(e){}
+  }
+}
+function resumeAudio(){
+  if(!AC)return Promise.resolve();
+  if(AC.state==='running')return Promise.resolve();
+  try{
+    const p=AC.resume();
+    return p&&typeof p.then==='function'?p.catch(()=>{}):Promise.resolve();
+  }catch(e){return Promise.resolve()}
+}
+/* iOS / ホーム画面: 無音バッファを再生して AudioContext をアンロック */
+function unlockAudioGraph(){
+  if(!AC||audioUnlocked)return;
+  try{
+    const buf=AC.createBuffer(1,1,AC.sampleRate||22050);
+    const src=AC.createBufferSource();
+    src.buffer=buf;src.connect(AC.destination);src.start(0);
+    audioUnlocked=true;
+  }catch(e){}
+}
+document.addEventListener('visibilitychange',()=>{
+  if(document.hidden)muteHidden();
+  else resumeAudio().then(unlockAudioGraph);
+});
+addEventListener('pagehide',()=>{ if(!isStandalone()) muteHidden(); });
+addEventListener('pageshow',()=>{ resumeAudio().then(unlockAudioGraph); });
+// iOS standalone は freeze/resume でも落ちることがある
+document.addEventListener('resume',()=>{ resumeAudio().then(unlockAudioGraph); },true);
+addEventListener('focus',()=>{ resumeAudio().then(unlockAudioGraph); });
 function tone(f1,f2,dur,type,vol,delay){
-  if(!AC||!soundOn||document.hidden||AC.state!=='running')return;
+  if(!soundOn||!pageAudible())return;
+  if(!AC)return;
+  if(AC.state!=='running'){
+    resumeAudio().then(()=>{ if(AC&&AC.state==='running') tone(f1,f2,dur,type,vol,delay); });
+    return;
+  }
   const t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();
   o.type=type||'square';
   o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+dur);
@@ -1681,8 +1721,16 @@ cv.addEventListener('pointerleave',()=>{if(!down)hoverSt=null});
 
 /* ---------- buttons ---------- */
 function ensureAudio(){
-  if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
-  if(AC&&AC.state!=='running'&&!document.hidden)AC.resume();
+  try{
+    if(!AC)AC=new (window.AudioContext||window.webkitAudioContext)();
+  }catch(e){return}
+  // ユーザー操作の同期スタック内で resume + 無音再生（iOS/ホーム画面の要件）
+  resumeAudio().then(()=>{
+    unlockAudioGraph();
+    if(AC)setup();
+  });
+  // resume が同期的に running になる環境向けにすぐ setup も試す
+  unlockAudioGraph();
   if(AC)setup();
 }
 function startCpu(lv){
@@ -1897,12 +1945,24 @@ function setup(){
   loadSfx();
 }
 function play(name,delay,vol,rate,send){
-  if(!AC||!soundOn||document.hidden||AC.state!=='running')return;
+  if(!soundOn||!pageAudible())return;
+  if(!AC){ensureAudio();if(!AC)return}
+  if(AC.state!=='running'){
+    // resume 完了後に鳴らす（ホーム画面で suspended のまま落ちるのを防ぐ）
+    const args=arguments;
+    resumeAudio().then(()=>{
+      unlockAudioGraph();
+      if(AC&&AC.state==='running')play(name,delay,vol,rate,send);
+    });
+    return;
+  }
   setup();
-  if(!BUF[name]){ready.then(()=>{if(BUF[name])play(name,delay,vol,rate,send)});return}
-  const t=AC.currentTime+Math.max(0,delay),src=AC.createBufferSource(),g=AC.createGain(),w=AC.createGain();
-  src.buffer=BUF[name];src.playbackRate.value=rate*(.97+Math.random()*.06);g.gain.value=vol;w.gain.value=send;
-  src.connect(g);g.connect(bus);g.connect(w);w.connect(wet);track(src);src.start(t);
+  if(!BUF[name]){if(ready)ready.then(()=>{if(BUF[name])play(name,delay,vol,rate,send)});return}
+  try{
+    const t=AC.currentTime+Math.max(0,delay),src=AC.createBufferSource(),g=AC.createGain(),w=AC.createGain();
+    src.buffer=BUF[name];src.playbackRate.value=rate*(.97+Math.random()*.06);g.gain.value=vol;w.gain.value=send;
+    src.connect(g);g.connect(bus);g.connect(w);w.connect(wet);track(src);src.start(t);
+  }catch(e){console.warn('play',e)}
 }
 function slam(delay){play('slam',delay,1,1,.35)}
 function snap(k,delay,big){
@@ -2119,7 +2179,14 @@ function demoStart(){
   reset();wait(think,600);
 }
 /* ブラウザは操作があるまで音を出せないので、最初の操作で有効にする */
-for(const ev of ['pointerdown','keydown','touchend'])addEventListener(ev,ensureAudio,{capture:true});
+for(const ev of ['pointerdown','touchstart','touchend','keydown','mousedown','click']){
+  addEventListener(ev,ensureAudio,{capture:true,passive:true});
+}
+// ホーム画面起動直後の最初の操作で確実にアンロック
+addEventListener('pointerdown',function onceUnlock(){
+  ensureAudio();
+  // 一度で終わらせず、数回の操作でも resume を試す（iOS が無視することがある）
+}, {capture:true,passive:true});
 /* ---------- main loop ---------- */
 let prev=performance.now();
 function loop(now){
