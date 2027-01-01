@@ -3,8 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>TAC TOE RUBIK</title>
+<title>OTHELLO RUBIK</title>
 <style>
+#rules.hidden{display:none!important}
 :root{--bg:#f5f5f3;--fg:#111;--mute:#8d8d89;--acc:#e5322d}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--fg);
@@ -104,7 +105,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 #legend .who.cpu::before{
   content:'';width:7px;height:7px;border-radius:50%;background:var(--acc);
 }
-#legend .stat{color:var(--mute);letter-spacing:.1em;min-width:72px;text-align:center}
+#legend .stat{white-space:nowrap;color:var(--mute);letter-spacing:.1em;min-width:72px;text-align:center}
 #legend .stat.low{color:var(--acc)}
 #deal{
   position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;
@@ -129,14 +130,26 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
   .btn{min-width:104px;padding:10px 16px;font-size:14px}
   #modes button{padding:9px 22px;font-size:12px}
 }
+.btn.icon{width:44px;height:36px;padding:0;display:flex;align-items:center;justify-content:center}
+#legend .g{width:64px;height:8px;border:1px solid #111;background:#fff;overflow:hidden}
+#legend .g i{display:block;height:100%;width:0;transition:width .5s}
+#legend i.hp{background:#111}#legend i.hp.low{background:var(--acc)}#legend i.pw{background:#e0a100}
+#legend .row{gap:8px}
+#modes #mRot.ready{background:#e0a100;color:#111;animation:rdy .8s infinite alternate}
+@keyframes rdy{to{box-shadow:0 0 18px #ffb300}}
 .cost{font-size:.8em;opacity:.7;margin-left:.3em}
+#snd,#undo{display:none!important}
+#legend .who::before{content:'';width:9px;height:9px;border-radius:50%;flex-shrink:0;border:1px solid #111}
+#legend .who.you::before,#legend .who.cpu::before{width:9px;height:9px;background:#111}
+#legend .who.white::before,#turn.white::before{background:#fff}
+#turn::before{border:1px solid #111;width:10px;height:10px}
 </style>
 </head>
 <body>
 <canvas id="c"></canvas>
 
 <div id="title">
-  <h1>TAC TOE<span class="br"></span> RUBIK</h1>
+  <h1>OTHELLO<span class="br"></span> RUBIK</h1>
   <div class="mid" aria-hidden="true"></div>
   <div class="panel">
     <div class="sec">VS CPU</div>
@@ -182,24 +195,41 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
     <div id="roundTop" style="position:fixed;top:10px;left:50%;transform:translateX(-50%);font-weight:700;letter-spacing:.12em;pointer-events:none;z-index:5">ROUND 1</div>
     <div id="turn">YOUR TURN</div>
     <div id="modes">
-      <button id="mPlace">PLACE <span class="cost">10 pts</span></button>
-      <button id="mMark" class="on">MARK <span class="cost">0 uses</span></button>
-      <button id="mRot">ROTATE <span class="cost">1 pt</span></button>
+      <button id="mMove" class="on">ATTACK</button>
+      <button id="mRot">SPECIAL <span class="cost">0%</span></button>
     </div>
-    <button id="mEnd" class="end-btn hidden">END TURN</button>
-    <div id="hint">Convert a CPU mark.</div>
+    <div id="hint"></div>
+    <div id="spinBtns" class="hidden" style="display:flex;gap:8px;pointer-events:auto">
+      <button id="stepBack" class="btn sm icon" aria-label="ひとつ前に戻る" title="ひとつ前に戻る"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 14 4 9 9 4"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg></button>
+      <button id="redo" class="btn sm icon" aria-label="最初からやり直し" title="最初からやり直し"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><polyline points="3 3 3 9 9 9"/></svg></button>
+      <button id="confirm" class="btn sm on">CONFIRM</button>
+    </div>
+    <button id="pass" class="btn sm hidden" style="pointer-events:auto">PASS</button>
     <div id="legend">
       <div class="row">
         <span class="who you">YOU</span>
-        <span class="stat" id="pMarks">MARK 7</span>
-        <span class="stat" id="pRots">ROTATE 30</span>
+        <span class="stat" id="pMarks">FACE 0 / DISC 4</span>
+        <span class="g"><i class="hp" id="pHp"></i></span><span class="g"><i class="pw" id="pPw"></i></span>
       </div>
       <div class="row">
         <span class="who cpu">CPU</span>
-        <span class="stat" id="cMarks">MARK 9</span>
-        <span class="stat" id="cRots">ROTATE 30</span>
+        <span class="stat" id="cMarks">FACE 0 / DISC 4</span>
+        <span class="g"><i class="hp" id="cHp"></i></span><span class="g"><i class="pw" id="cPw"></i></span>
       </div>
     </div>
+    <button id="help" class="btn sm" style="pointer-events:auto">RULES</button>
+  </div>
+</div>
+
+<div id="rules" class="hidden" style="position:fixed;inset:0;z-index:7;background:rgba(245,245,243,.97);overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;letter-spacing:.04em">
+  <div style="max-width:420px;font-size:14px;line-height:1.9">
+    <b>勝ち方</b><br>終了時に、6つの面のうち多くの面を取ったほうが勝ち。各面は石が多いほうの獲得(同数はどちらでもない)。獲得面が同じなら石の総数で決める。盤の縁の色は、いまその面を取っている色。<br><br>
+    <b>ATTACK</b><br>石を1個置き、相手の石をはさんで裏返す。<br><br>
+    <b>SPECIAL</b><br>裏返した枚数でパワーがたまり、10枚分で発動できる。立方体が自動で回り、はさんだ石を一網打尽にする。不利なら石数を逆転するまで回り(最大8回転)、有利・互角なら5回転以内で最大の差を狙う。<br><br>
+    <b>SHIFT</b><br>石を置ける場所がないときは、立方体が自動で1回だけ回る。<br><br>
+    <b>体力</b><br>手番が終わるたび、石の少ない側の体力が差に応じて減る。0になると負け。<br><br>
+    <b>終了</b><br>体力切れのほか、盤が埋まる、石が片方だけになる、2回続けてパス、合計200手で終了。盤で終わった場合は、多くの面を取ったほうが勝ち。<br><br>
+    <button id="helpClose" class="btn sm">CLOSE</button>
   </div>
 </div>
 
@@ -211,6 +241,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 
 <div id="result" class="hidden">
   <div id="rtext">YOU WIN</div>
+  <div id="rsub" style="position:absolute;left:0;right:0;bottom:24%;text-align:center;font-weight:700;text-shadow:0 0 8px var(--bg),0 0 4px var(--bg)"></div>
   <div id="rbtns">
     <button id="restart" class="btn">RESTART</button>
     <button id="back2" class="btn">BACK</button>
@@ -220,9 +251,6 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>window.Peer||document.write('<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"><\/script>')</script>
 <script id="main">
-const PLACE_COST=10;  // 配置1回の回転予算コスト
-const PLAN_BONUS=900; // ライン作りの経路の一手目に与える加点
-
 'use strict';
 /* モバイル: キーボードが出ても入力欄が隠れないよう、タイトル画面を可視領域に合わせる */
 (function(){
@@ -241,50 +269,32 @@ const PLAN_BONUS=900; // ライン作りの経路の一手目に与える加点
   });
 })();
 /* =====================================================
-   PART 1 : GAME LOGIC  (no drawing here)
-   A cell = ONE square (sticker) on the outside of the cube. 54 cells.
-   slot = face*9 + row*3 + col   (face = axis*2 + (plus?0:1))
-   owner: 0 empty / 1 YOU (O) / 2 CPU (X)
-   Lines = 3 squares in a straight row on one face (rows, columns, diagonals).
-   Turning a slice moves the squares (and their marks) to new slots.
+   PART 1 : GAME LOGIC  (描画なし)
+   54マス。slot = face*9 + row*3 + col
+   駒: 0=空き / 白(先手)=1..5 / 黒(後手)=9..13
    ===================================================== */
 const AX=[[1,0,0],[0,1,0],[0,0,1]];
-const IDX=(x,y,z)=>(x+1)+3*(y+1)+9*(z+1);
+const LINE=[-1.5,-.5,.5,1.5];   // 4×4の各段の中心
 const POS=[];
-for(let z=-1;z<=1;z++)for(let y=-1;y<=1;y++)for(let x=-1;x<=1;x++)POS[IDX(x,y,z)]=[x,y,z];
-const NCELL=54;
-
-/* matrices (row-major 3x3) */
+for(const z of LINE)for(const y of LINE)for(const x of LINE)POS.push([x,y,z]);
+const NCELL=96;
 function rotM(axis,th){
   const c=Math.cos(th),s=Math.sin(th),t=1-c,[x,y,z]=AX[axis];
   return [t*x*x+c,t*x*y-s*z,t*x*z+s*y, t*x*y+s*z,t*y*y+c,t*y*z-s*x, t*x*z-s*y,t*y*z+s*x,t*z*z+c];
 }
 const mulV=(M,v)=>[M[0]*v[0]+M[1]*v[1]+M[2]*v[2],M[3]*v[0]+M[4]*v[1]+M[5]*v[2],M[6]*v[0]+M[7]*v[1]+M[8]*v[2]];
 function mulM(A,B){const r=[];for(let i=0;i<3;i++)for(let j=0;j<3;j++)r.push(A[i*3]*B[j]+A[i*3+1]*B[3+j]+A[i*3+2]*B[6+j]);return r}
-const rnd=a=>a.map(v=>{const r=Math.round(v);return r===0?0:r});
-
-/* slot of a square sitting on cubie position p, facing direction n */
+const rnd=a=>a.map(v=>{const r=Math.round(v*2)/2;return r===0?0:r});
 function slotOf(p,n){
   const ni=n.findIndex(v=>v!==0),f=ni*2+(n[ni]>0?0:1),a=(ni+1)%3,b=(ni+2)%3;
-  return f*9+(p[a]+1)*3+(p[b]+1);
+  return f*16+(p[a]+1.5)*4+(p[b]+1.5);
 }
 const SLOT=[];
-for(const p of POS)for(let ax=0;ax<3;ax++)if(p[ax]!==0){
-  const n=[0,0,0];n[ax]=p[ax];SLOT[slotOf(p,n)]={p,n};
+for(const p of POS)for(let ax=0;ax<3;ax++)if(Math.abs(p[ax])===1.5){
+  const n=[0,0,0];n[ax]=Math.sign(p[ax]);SLOT[slotOf(p,n)]={p,n};
 }
-
-/* winning lines: 8 per face (3 rows, 3 columns, 2 diagonals) x 6 faces = 48 */
-const LINES=(()=>{
-  const g=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]],out=[];
-  for(let f=0;f<6;f++)for(const l of g)out.push(l.map(i=>f*9+i));
-  return out;
-})();
-const LINE_COUNT=new Array(NCELL).fill(0);
-LINES.forEach(l=>l.forEach(i=>LINE_COUNT[i]++));
-
-/* all 18 turns: 3 axes x 3 slices x 2 directions (dir*90deg, right-hand rule) */
 const ROTS=[];
-for(let axis=0;axis<3;axis++)for(let layer=-1;layer<=1;layer++)for(const dir of [1,-1]){
+for(let axis=0;axis<3;axis++)for(const layer of LINE)for(const dir of [1,-1]){
   const R=rotM(axis,dir*Math.PI/2),perm=[];
   for(let s=0;s<NCELL;s++){
     const {p,n}=SLOT[s];
@@ -292,287 +302,205 @@ for(let axis=0;axis<3;axis++)for(let layer=-1;layer<=1;layer++)for(const dir of 
   }
   ROTS.push({axis,layer,dir,perm});
 }
+const INV=ROTS.map(r=>ROTS.findIndex(q=>q.axis===r.axis&&q.layer===r.layer&&q.dir===-r.dir));
 function rotBoard(b,r){const nb=b.slice();for(let i=0;i<NCELL;i++)nb[r.perm[i]]=b[i];return nb}
 
-function lineOwners(b){
-  let p=false,c=false;
-  for(const l of LINES){
-    const a=b[l[0]];
-    if(a&&a===b[l[1]]&&a===b[l[2]]){if(a===1)p=true;else c=true}
+/* ---------- 立方体の表面を歩く ---------- */
+const neg=v=>v.map(x=>x?-x:0);
+const key3=v=>v.join(',');
+/* 1歩進む。面の端を越えると、同じキューブ片の隣の面へ折れ曲がる */
+function step(c,d){
+  const ax=d.findIndex(v=>v!==0);
+  if(Math.abs(c.p[ax]+d[ax])<=1.5)return {c:{p:c.p.map((v,i)=>v+d[i]),n:c.n},d};
+  return {c:{p:c.p,n:d},d:neg(c.n)};
+}
+const slotC=c=>slotOf(c.p,c.n);
+/* 斜め1歩。立方体の角をまたぐ斜めは行き先が定まらないので不可 */
+function diag(c,a,b){
+  const go=(x,y)=>{
+    const s1=step(c,x);
+    const y1=key3(s1.c.n)===key3(c.n)?y:(key3(y)===key3(c.n)?null:y);
+    const s2=step(s1.c,y1);
+    const crossed=key3(s2.c.n)!==key3(s1.c.n);
+    return {c:s2.c,x:crossed&&key3(s1.d)===key3(s2.c.n)?neg(s1.c.n):s1.d,y:s2.d};
+  };
+  const u=go(a,b),v=go(b,a);
+  if(slotC(u.c)!==slotC(v.c))return null;
+  return {c:u.c,a:u.x,b:u.y};
+}
+const ORTH=[],DIAGS=[],KNIGHT=[],ADJ=[];
+for(let s=0;s<NCELL;s++){
+  const c=SLOT[s],dirs=[];
+  for(let ax=0;ax<3;ax++)if(!c.n[ax])for(const g of [1,-1]){const d=[0,0,0];d[ax]=g;dirs.push(d)}
+  const pairs=[];
+  for(const a of dirs)for(const b of dirs)if(a.findIndex(v=>v)<b.findIndex(v=>v))pairs.push([a,b]);
+  /* 直進: 一周して戻るまで */
+  ORTH[s]=dirs.map(d=>{const ray=[];let cur={c,d};for(let i=0;i<20;i++){cur=step(cur.c,cur.d);const t=slotC(cur.c);if(t===s)break;ray.push(t)}return ray});
+  DIAGS[s]=pairs.map(([a,b])=>{const ray=[];let cur={c,a,b};for(let i=0;i<20;i++){cur=diag(cur.c,cur.a,cur.b);if(!cur)break;const t=slotC(cur.c);if(t===s||ray.includes(t))break;ray.push(t)}return ray});
+  /* ナイト: L字(2歩+横1歩 / 1歩+横2歩) */
+  const kn=new Set();
+  const walk=(cur,d,side,n)=>{ /* d方向へ1歩。横向きベクトルsideは面をまたいでも追従 */
+    const r=step(cur,d);
+    const crossed=key3(r.c.n)!==key3(cur.n);
+    return {c:r.c,d:r.d,side:crossed&&key3(side)===key3(r.c.n)?neg(cur.n):side};
+  };
+  for(const a of dirs)for(const b of dirs){
+    if(a.findIndex(v=>v)===b.findIndex(v=>v))continue;
+    for(const [m,k] of [[2,1],[1,2]]){
+      let w={c,d:a,side:b};
+      for(let i=0;i<m;i++)w=walk(w.c,w.d,w.side);
+      let x={c:w.c,d:w.side,side:w.d};
+      for(let i=0;i<k;i++)x=walk(x.c,x.d,x.side);
+      kn.add(slotC(x.c));
+    }
   }
-  return {p,c};
+  kn.delete(s);KNIGHT[s]=[...kn];
+  ADJ[s]={o:[...new Set(ORTH[s].map(r=>r[0]))],d:[...new Set(DIAGS[s].map(r=>r[0]).filter(t=>t!==undefined))]};
 }
-/* result after a move: 'P' you win / 'C' cpu wins / 'D' draw / null continue.
-   (a turn that makes lines for both sides = draw) */
-function outcome(b){
-  const {p,c}=lineOwners(b);
-  if(p&&c)return 'D';
-  if(p)return 'P';
-  if(c)return 'C';
-  for(let i=0;i<NCELL;i++)if(b[i]===0)return null;
-  return 'D';
+
+/* ---------- ルール(オセロ) ---------- */
+const sideOf=v=>v===0?0:(v<8?1:2);   // 1=黒(先手) 2=白
+const DISC=[0,1,9];
+const ROT_MAX=0;
+const PLY_MAX=200;
+/* sに置いたときに裏返るマス。縦横は一周、斜めは立方体の角で止まる */
+function flips(b,s,me){
+  const out=new Set();
+  if(b[s])return [];
+  for(const ray of ORTH[s].concat(DIAGS[s])){
+    const run=[];
+    for(const x of ray){
+      if(!b[x])break;
+      if(sideOf(b[x])===me){run.forEach(v=>out.add(v));break}
+      run.push(x);
+    }
+  }
+  return [...out];
 }
-function genMoves(b,allowMark=true,allowRot=true){
-  const ms=[];
-  if(allowMark)for(let i=0;i<NCELL;i++)if(b[i]===0)ms.push({type:'mark',i});
-  if(allowRot)for(let r=0;r<ROTS.length;r++)ms.push({type:'rot',r});
+const places=(b,side)=>{const out=[];for(let s=0;s<NCELL;s++)if(flips(b,s,side).length)out.push(s);return out};
+const ROT_TURN=3;   // 1手番で回せる回数
+const same=(a,b)=>!!a&&!!b&&a.every((v,i)=>v===b[i]);
+const spin=(b,rs)=>rs.reduce((x,r)=>rotBoard(x,ROTS[r]),b);
+/* 回転の手番は、開始時とも「相手の手番の前」とも違う盤面でなければ確定できない */
+/* 盤全体で、meの石にはさまれている相手の石(同時に判定し、連鎖はしない) */
+function caught(b,me){
+  const out=new Set();
+  for(let s=0;s<NCELL;s++){
+    if(sideOf(b[s])!==me)continue;
+    for(const ray of ORTH[s].concat(DIAGS[s])){
+      const run=[];
+      for(const x of ray){
+        if(!b[x])break;
+        if(sideOf(b[x])===me){run.forEach(v=>out.add(v));break}
+        run.push(x);
+      }
+    }
+  }
+  return [...out];
+}
+const capture=(b,me)=>{const x=b.slice();for(const i of caught(b,me))x[i]=DISC[me];return x};
+/* 回して元に戻すだけの手は不可 */
+const okSpin=(st,b)=>{if(same(b,st.b))return false;const x=capture(b,st.turn);return !same(x,st.b)&&!same(x,st.prev)};
+function genMoves(st){
+  const ms=places(st.b,st.turn).map(t=>({t}));
+  const canPass=!ms.length;
+  if(st.rot[st.turn]>0)for(let r=0;r<ROTS.length;r++)
+    if(okSpin(st,rotBoard(st.b,ROTS[r])))ms.push({rs:[r]});
+  if(canPass)ms.push({pass:true});
   return ms;
 }
-function applyMove(b,m,who){
-  if(m.type==='mark'){const nb=b.slice();nb[m.i]=who;return nb}
-  return rotBoard(b,ROTS[m.r]);
+function applyMove(st,m){
+  const rot=st.rot.slice();let b=st.b,last=-1;
+  if(m.rs){rot[st.turn]-=m.rs.length;b=capture(spin(b,m.rs),st.turn)}
+  else if(m.t!==undefined){b=b.slice();for(const x of flips(b,m.t,st.turn))b[x]=DISC[st.turn];b[m.t]=DISC[st.turn]}
+  else last=-2;   // パス。2回続いたら終了
+  return {b,prev:st.b,turn:3-st.turn,rot,last,ply:m.pass&&st.last===-2?PLY_MAX:st.ply+1};
+}
+function count(b){const n=[0,0,0];for(const v of b)if(v)n[sideOf(v)]++;return n}
+/* 面fの石の差(黒-白) */
+function faceDiff(b,f){let d=0;for(let i=f*16;i<f*16+16;i++)if(b[i])d+=sideOf(b[i])===1?1:-1;return d}
+function faceCount(b){const n=[0,0,0];for(let f=0;f<6;f++){const d=faceDiff(b,f);if(d)n[d>0?1:2]++}return n}
+/* 獲得した面の数で勝負。同数なら石の総数 */
+function winner(b){const f=faceCount(b),n=count(b),d=(f[1]-f[2])||(n[1]-n[2]);return d>0?1:d<0?2:3}
+/* 0=継続 / 1=黒勝ち / 2=白勝ち / 3=引き分け */
+function outcome(st){
+  const n=count(st.b);
+  if(st.ply>=PLY_MAX||!n[1]||!n[2]||n[1]+n[2]===NCELL)
+    return winner(st.b);
+  return 0;
+}
+/* 初期配置: 向かい合う2面の中央に2×2ずつ */
+const START_W=[70,73,86,89],START_B=[69,74,85,90];
+function startBoard(){
+  const b=new Array(NCELL).fill(0);
+  START_B.forEach(s=>b[s]=DISC[1]);START_W.forEach(s=>b[s]=DISC[2]);
+  return b;
 }
 
 /* =====================================================
-   PART 2 : CPU (pure, see chooseIter)
+   PART 2 : CPU
    ===================================================== */
 const LEVELS={
-  EASY:   {depth:2, noise:0.8,  cap:54, W:{mark:10,rot:18}, budgetMs:0,    mistakesPerGame:0},
-  NORMAL: {depth:3, noise:0.15, cap:54, W:{mark:6,rot:12},  budgetMs:2000, mistakesPerGame:0},
-  HARD:   {depth:6, noise:0.3,    cap:54, W:{mark:8,rot:12},  budgetMs:1200, mistakesPerGame:0}
+  EASY:  {depth:1,noise:60,ms:0},
+  NORMAL:{depth:2,noise:10,ms:2000},
+  HARD:  {depth:4,noise:1,ms:2500}
 };
-let mistakesLeft=0;
-/* ===== CPU ENGINE (刷新版: 回転=予算, マーク=ライン完成で獲得, 完成ライン数で判定) ===== */
-const COST={rot:1};
-const POOL_START=30;
-const ROT_PEN=150;
-const ROT_TEMPO=150;   // 同じ評価なら回転の少ない手を選ぶための減点(ターン内の回転数に比例)
-function countThreats(b,who){
-  let n=0;
-  for(const l of LINES){
-    let mine=0,empty=0,other=0;
-    for(const i of l){ if(b[i]===who)mine++; else if(b[i]===0)empty++; else other++; }
-    if(mine===2&&empty===1&&other===0)n++;
+const WIN=100000,ABORT={};
+let DL=Infinity,NODES=0;
+function evaluate(st){
+  const n=count(st.b),me=st.turn,op=3-me,sg=me===1?1:-1;
+  const late=(n[1]+n[2])/NCELL;
+  let face=0;for(let f=0;f<6;f++)face+=Math.tanh(sg*faceDiff(st.b,f)/3);
+  return face*100+(n[me]-n[op])*(1+late*late*3)+3*(places(st.b,me).length-places(st.b,op).length)+8*(st.rot[me]-st.rot[op]);
+}
+function search(st,d,al,be){
+  if((++NODES&63)===0&&Date.now()>DL)throw ABORT;
+  const o=outcome(st);
+  if(o)return o===3?0:o===st.turn?WIN:-WIN;
+  if(d<=0)return evaluate(st);
+  for(const m of genMoves(st)){
+    const v=-search(applyMove(st,m),d-1,-be,-al);
+    if(v>al)al=v;
+    if(al>=be)break;
   }
-  return n;
+  return al;
 }
-/* 現在成立しているラインだけを返す(累計ではない) */
-function addLines(ls,b){
-  const n=[new Uint8Array(LINES.length),new Uint8Array(LINES.length)];
-  for(let k=0;k<LINES.length;k++){
-    const l=LINES[k],a=b[l[0]];
-    if((a===1||a===2)&&b[l[1]]===a&&b[l[2]]===a)n[a-1][k]=1;
-  }
-  return n;
-}
-/* 盤面で今成立している、その陣営のライン数 */
-function boardLines(b,who){let c=0;for(const l of LINES)if(b[l[0]]===who&&b[l[1]]===who&&b[l[2]]===who)c++;return c}
-function lineN(u){let c=0;for(let i=0;i<u.length;i++)c+=u[i];return c}
-/* 駒数: [先手(1)の駒数, 後手(2)の駒数] */
-function stoneCountsOf(b){let a=0,c=0;for(const x of b){if(x===1)a++;else if(x===2)c++}return [a,c]}
-/* 終局評価: 駒の多い方が勝ち(CPU=2の視点で正の値が有利) */
-function finalValue(b){const [a,c]=stoneCountsOf(b);return 1000*(c-a)}
-function openLines(b,who){
-  let n=0;
-  for(const l of LINES){
-    let mine=0,opp=0;
-    for(const i of l){ if(b[i]===who)mine++; else if(b[i]!==0)opp++; }
-    if(mine>0&&opp===0)n++;
-  }
-  return n;
-}
-/* 回転の罰則: 盤面の評価(完成ライン・リーチ・見込み)が良くなる回転は罰則なし。
-   何も進まない回転だけ罰則を付ける。複数回転でも、ライン完成や作る道筋があれば許可 */
-function rotPen(b,ls,nb,kl,side){
-  const d=leafEval(nb,kl)-leafEval(b,ls);
-  const good=side===2?d>0:d<0;
-  return good?0:(side===2?-ROT_PEN:ROT_PEN);
-}
-/* 盤面評価(CPU=2の視点で正が有利)。駒差を主軸に、ラインはマーク権として加点する。
-   相手のラインは自分の駒が奪われる脅威なので減点 → 防ぐだけでなく、自分のマークを狙う動機になる */
-/* MARK権の見込み: 今持っている権利 + このターン中に新しく作ったライン(ターン終了時に累積される) */
-function markProspect(ls,who){
-  const ms=(typeof markStock!=='undefined')?markStock:[0,0,0];
-  const ts=(typeof turnStart!=='undefined')?turnStart:[null,[],[]];
-  const base=ts[who]||[];
-  let n=0;
-  for(let k=0;k<LINES.length;k++)if(ls[who-1][k]&&!base.includes(k))n++;
-  return ms[who]+n;
-}
-function leafEval(b,ls){
-  // 攻め重視: 自分のラインは大きく加点、相手のラインは小さく減点。
-  // MARK権の差を大きく評価し、相手が権利を持てばCPUも権利を取り返しにいく
-  const [a,c]=stoneCountsOf(b);
-  return 300*(c-a)
-    +400*lineN(ls[1])-150*lineN(ls[0])
-    +600*(markProspect(ls,2)-markProspect(ls,1))
-    +100*countThreats(b,2)-30*countThreats(b,1)
-    +80*openLines(b,2)-20*openLines(b,1);
-}
-function winCells(b,who){
-  const out=[];
-  for(const l of LINES){
-    let w=0,e=-1,o=false;
-    for(const i of l){ if(b[i]===who)w++; else if(b[i]===0)e=i; else o=true; }
-    if(w===2&&e>=0&&!o)out.push(e);
-  }
-  return out;
-}
-/* Q=[_,先手の残予算,後手の残予算](回転予算) */
-function affinity(b,i,side){
-  let n=0;
-  for(const l of LINES){if(!l.includes(i))continue;for(const j of l)if(b[j]===side)n++;}
-  return n;
-}
-/* 相手のリーチ(相手2つ+空き1)に含まれるiの数 */
-function breaks(b,i,opp){
-  let n=0;
-  for(const l of LINES){
-    if(!l.includes(i))continue;
-    let o=0,e=0,m=0;for(const j of l){if(b[j]===opp)o++;else if(b[j]===0)e++;else m++}
-    if(o===2&&e===1&&m===0)n++;
-  }
-  return n;
-}
-/* この石を相手が自分のラインの一部として守っているか(相手が揃えた線に含まれる駒は奪えない) */
-function protectedStone(b,i,who){return LINES.some(l=>l.includes(i)&&l.every(x=>b[x]===who))}
-/* 回転1回でラインまたはリーチ(あと1で揃う形)を作れるか */
-/* 回転を最大maxRot回まで重ねて、ラインを作れるか。
-   幅広いビーム探索(各段で有望な盤面を最大40件残し、同じ盤面は1回だけ展開)。結果はキャッシュする */
-let REACH_CACHE=new Map();
-/* 回転を最大maxRot回まで重ねて、ラインを作れるかを探す(ビーム探索)。
-   見つかったら、その経路の最初の一手(ROTSの添字)も返す。結果はキャッシュする */
-function lineReachPlan(b,side,maxRot){
-  const key=side+':'+maxRot+':'+b.join('');
-  if(REACH_CACHE.has(key))return REACH_CACHE.get(key);
-  const base=boardLines(b,side);
-  let beam=[{nb:b,first:-1}];
-  let res={found:false,first:-1};
-  search:
-  for(let step=0;step<maxRot;step++){
-    const cand=new Map();
-    for(const st of beam)for(let r=0;r<ROTS.length;r++){
-      const nb=rotBoard(st.nb,ROTS[r]);
-      const first=st.first<0?r:st.first;
-      if(boardLines(nb,side)>base){res={found:true,first};break search}
-      const k=nb.join('');
-      if(!cand.has(k))cand.set(k,{nb,first,score:countThreats(nb,side)*100-countThreats(nb,3-side)*60+openLines(nb,side)*40});
+/* 2〜3回転の組み合わせから、1手先の評価が高いものを候補に足す */
+function comboSpins(st){
+  const max=Math.min(ROT_TURN,st.rot[st.turn]),seen=new Set([st.b.join()]),found=[];
+  let front=[{b:st.b,rs:[]}];
+  for(let n=1;n<=max;n++){
+    const next=[];
+    for(const x of front)for(let r=0;r<ROTS.length;r++){
+      const b=rotBoard(x.b,ROTS[r]),k=b.join();
+      if(seen.has(k))continue;
+      seen.add(k);
+      const y={b,rs:x.rs.concat(r)};next.push(y);
+      if(n>1&&okSpin(st,b))found.push({rs:y.rs,s:-evaluate(applyMove(st,y))});
     }
-    beam=[...cand.values()].sort((x,y)=>y.score-x.score).slice(0,40);
-    if(!beam.length)break;
+    front=next;
   }
-  REACH_CACHE.set(key,res);
-  return res;
+  return found.sort((a,b)=>b.s-a.s).slice(0,8).map(x=>({rs:x.rs}));
 }
-function lineReachable(b,side,maxRot){return lineReachPlan(b,side,maxRot).found}
-function rotationCanReach(b,side){
-  const t0=countThreats(b,side),l0=boardLines(b,side);
-  for(const r of ROTS){
-    const nb=rotBoard(b,r);
-    if(boardLines(nb,side)>l0||countThreats(nb,side)>t0)return true;
-  }
-  return false;
-}
-function kidsOf(b,side,Q,rt,cap,W,win,markOK){
-  const kids=[];
-  // マーク: 自分の操作で今ラインが揃った直後だけ使える(ターンを終える)。守られていない相手の駒を奪う
-  if(markOK){
-    const arr=[];
-    for(let i=0;i<NCELL;i++)if(b[i]===3-side)
-      arr.push({i,pre:affinity(b,i,side)*10+breaks(b,i,3-side)*50});
-    arr.sort((x,y)=>y.pre-x.pre||x.i-y.i);
-    for(const c of arr.slice(0,W.mark)){const nb=b.slice();nb[c.i]=side;kids.push({t:0,i:c.i,nb});}
-  }
-  // 配置: ターンの最初の操作として空いている所に自分の駒を置く(置いて揃えば、その直後にMARKか終了)
-  if(!win&&rt===0&&Q[side]>=PLACE_COST&&(side!==2||!lineReachable(b,side,10))){
-    const emp=[];
-    for(let i=0;i<NCELL;i++)if(b[i]===0){
-      const nb=b.slice();nb[i]=side;
-      const lineNow=boardLines(nb,side)>boardLines(b,side)?1:0;
-      const reachNow=countThreats(nb,side)>countThreats(b,side)?1:0;
-      emp.push({i,pre:lineNow*100000+reachNow*10000+affinity(b,i,side)*10+breaks(b,i,3-side)*50});
-    }
-    emp.sort((x,y)=>y.pre-x.pre||x.i-y.i);
-    for(const c of emp.slice(0,W.place||12)){const nb=b.slice();nb[c.i]=side;kids.push({t:2,i:c.i,nb});}
-  }
-  if(!win&&Q[side]>=COST.rot&&rt<cap){
-    for(let r=0;r<ROTS.length;r++){
-      const nb=rotBoard(b,ROTS[r]);
-      if(nb.every((v,i)=>v===b[i]))continue;
-      kids.push({t:1,r,nb});
-    }
-  }
-  return kids;
-}
-const ABORT={};
-const SRCH={dl:Infinity,n:0};
-/* 駒数: [先手(1)の駒数, 後手(2)の駒数] */
-function stoneCountsOf(b){let a=0,c=0;for(const x of b){if(x===1)a++;else if(x===2)c++}return [a,c]}
-/* 終局評価: 駒の多い方が勝ち(CPU=2の視点で正が有利) */
-function finalValue(b){const [a,c]=stoneCountsOf(b);return 1000*(c-a)}
-/* 配置/マーク/回転の子ノード。配置・回転で揃った場合は同じ側の手番が続く(win=true) */
-function childOf(k,side,Q,rt,depth,alpha,beta,P){
-  if(k.t===0)return sMinimax(k.nb,3-side,Q,0,depth-1,alpha,beta,P,k.ls,false);
-  if(k.t===2){const Q3=Q.slice();Q3[side]-=PLACE_COST;return sMinimax(k.nb,3-side,Q3,0,depth-1,alpha,beta,P,k.ls,false)}
-  const Q2=Q.slice();Q2[side]-=COST.rot;
-  return sMinimax(k.nb,side,Q2,rt+1,depth-1,alpha,beta,P,k.ls,k.win)+k.pen;
-}
-function sMinimax(b,side,Q,rt,depth,alpha,beta,P,ls,win){
-  if((++SRCH.n&127)===0&&Date.now()>SRCH.dl)throw ABORT;
-  {const [a,c]=stoneCountsOf(b);
-   if(a<=2||c<=2){const v=(a<=2&&c<=2)?finalValue(b):(a<=2?-1e6:1e6);return v+depth*0.001}}
-  if(Q[1]<=0&&Q[2]<=0)return finalValue(b)+depth*0.001;
-  if(depth<=0)return leafEval(b,ls);
-  const maxing=side===2;
-  let kids=kidsOf(b,side,Q,rt,P.cap,P.W,win,false);
-  for(const k of kids){
-    k.ls=k.t===0?addLines(ls,k.nb):ls;
-    k.pen=k.t===1?rotPen(b,ls,k.nb,k.ls,side):0;
-    k.win=k.t===1&&boardLines(k.nb,side)>boardLines(b,side);   // 回転で揃った(以後この手番は回転不可)
-    k.v=leafEval(k.nb,k.ls)+k.pen;
-  }
-  kids.sort((x,y)=>maxing?y.v-x.v:x.v-y.v);
-  let rots=0;kids=kids.filter(k=>k.t!==1||(++rots<=P.W.rot));
-  let best=maxing?-Infinity:Infinity;
-  for(const k of kids){
-    const v=childOf(k,side,Q,rt,depth,alpha,beta,P);
-    if(maxing){if(v>best)best=v;if(best>alpha)alpha=best;}
-    else{if(v<best)best=v;if(best<beta)beta=best;}
-    if(beta<=alpha)break;
-  }
-  if(rt>0&&beta>alpha){
-    const kl=addLines(ls,b);
-    const v=sMinimax(b,3-side,Q,0,depth-1,alpha,beta,P,kl,false);
-    if(maxing){if(v>best)best=v;}else{if(v<best)best=v;}
-  }
-  if(best===Infinity||best===-Infinity)return leafEval(b,ls);
-  return best;
-}
-function chooseAction(b,me,Q,rt,P,rng,ls,win,markOK){
-  const RW={mark:NCELL,rot:ROTS.length,place:12};
-  const opt=[];
-  const plan=(me===2&&!win)?lineReachPlan(b,2,10):{found:false,first:-1};
-  for(const k of kidsOf(b,me,Q,rt,P.cap,RW,win,markOK)){
-    k.ls=k.t===0?addLines(ls,k.nb):ls;
-    k.win=k.t===1&&boardLines(k.nb,me)>boardLines(b,me);
-    k.pen=k.t===1?rotPen(b,ls,k.nb,k.ls,me):0;
-    let v=childOf(k,me,Q,rt,P.depth,-Infinity,Infinity,P);
-    if(k.t===1)v-=(me===2?1:-1)*ROT_TEMPO*(rt+1);   // 評価の符号(陣営)に合わせて減点
-    if(k.t===1&&plan.found&&k.r===plan.first)v+=PLAN_BONUS;   // 10回以内でライン化できる経路を優先
-    const act=k.t===0?{type:'mark',i:k.i}:k.t===2?{type:'place',i:k.i}:{type:'rot',r:k.r};
-    opt.push({a:act,v,t:k.t});
-  }
-  if(rt>0){
-    const kl=addLines(ls,b);
-    const v=sMinimax(b,3-me,Q,0,P.depth-1,-Infinity,Infinity,P,kl,false);
-    opt.push({a:{type:'end'},v,t:3});
-  }
-  if(!opt.length)return {type:'end'};
-  const sg=me===2?1:-1;
-  for(const o of opt)o.score=sg*o.v+(P.noise?P.noise*rng():0);
-  opt.sort((x,y)=>y.score-x.score||(x.t-y.t));
-  return opt[0].a;
-}
-function chooseIter(b,me,Q,rt,P,rng,ls,win,markOK){
-  REACH_CACHE=new Map();
-  if(!ls)ls=addLines([new Uint8Array(LINES.length),new Uint8Array(LINES.length)],b);
-  let best=null;
-  SRCH.dl=P.budgetMs?Date.now()+P.budgetMs:Infinity;
+function chooseMove(st,P,rng){
+  const ms=genMoves(st);
+  if(P.depth>1&&st.rot[st.turn]>1)ms.push(...comboSpins(st));
+  for(const m of ms){m.nz=rng()*P.noise-(m.rs?8*m.rs.length:0);m.o=0}
+  DL=P.ms?Date.now()+P.ms:Infinity;
+  let best=ms[0];
   for(let d=1;d<=P.depth;d++){
-    try{best=chooseAction(b,me,Q,rt,Object.assign({},P,{depth:d}),rng,ls,!!win,!!markOK)}
-    catch(e){if(e===ABORT)break;throw e}
+    try{
+      let al=-Infinity,cur=null;
+      ms.sort((x,y)=>y.o-x.o);
+      for(const m of ms){
+        const v=-search(applyMove(st,m),d-1,-Infinity,-(al-P.noise-20))+m.nz;
+        m.o=v;
+        if(v>al||!cur){al=v;cur=m}
+      }
+      best=cur;
+    }catch(e){if(e!==ABORT)throw e;break}
   }
-  return best||{type:'end'};
+  return best;
 }
 
 /* =====================================================
@@ -580,7 +508,7 @@ function chooseIter(b,me,Q,rt,P,rng,ls,win,markOK){
    ===================================================== */
 const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 let W=0,H=0,DPR=1,S=60,CX=0,CY=0;
-const D=10,F_OF=()=>D*S;
+const D=13,F_OF=()=>D*S;
 function resize(){
   DPR=Math.min(window.devicePixelRatio||1,2);
   W=innerWidth;H=innerHeight;
@@ -593,66 +521,35 @@ function layoutCube(){
   // state may be unset during first parse — treat as title
   const onTitle=(typeof state==='undefined'||state==='title');
   if(onTitle){
-    S=Math.min(W*0.92,H*0.5)/5.8;
+    S=Math.min(W*0.92,H*0.5)/7.6;
     CY=H*0.44;
   }else{
-    S=Math.min(W,H*0.82)/6.6;
-    CY=H*(W<H?0.48:0.50);
+    S=Math.min(W,H*0.66)/8.6;
+    CY=H*0.40;
   }
 }
 addEventListener('resize',resize);
 
 const ACC='#e5322d',BODY='#262626';
-const TINT=['#dedede','#cdcdcd','#e9e9e9','#c2c2c2','#d6d6d6','#bbbbbb'];
+const TINT=['#3f9163','#378458','#479a6c','#327a51','#3c8c5f','#2f734c'];
+
 let cubies=[];
-let stoneSeed=null;   // オンライン対戦では、ホストが決めた値を両者で共有する
-function seededRng(seed){
-  let a=seed>>>0;
-  return()=>{a=(a+0x6D2B79F5)>>>0;let t=a;t=Math.imul(t^(t>>>15),t|1);t^=t+Math.imul(t^(t>>>7),t|61);return((t^(t>>>14))>>>0)/4294967296};
-}
-function placeStones(){
-  const all=cubies.flatMap(c=>c.st);
-  // 面の中央(その面の色を1つだけ持つステッカー)かどうか
-  const isCtr=cubies.flatMap(c=>c.st.map(()=>c.st.length===1));
-  const rng=stoneSeed===null?Math.random:seededRng(stoneSeed);
-  const swap=playMode==='pvp'&&!isHost;   // 表示上の「1=自分」に合わせ、ゲスト側は所有者を入れ替える
-  const shuf=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-  for(let tries=0;tries<1000;tries++){
-    all.forEach(st=>{st.owner=0;st.mt=-1});
-    const ctr=shuf(all.map((_,i)=>i).filter(i=>isCtr[i]));
-    const rest=shuf(all.map((_,i)=>i).filter(i=>!isCtr[i]));
-    // 各陣営の4個に、中央を必ず1つ含める(残りはランダム。3個以下では即負けになるため4個から開始)
-    const pickA=[ctr[0]],pickB=[ctr[1]];
-    const pool=shuf([...ctr.slice(2),...rest]);
-    pickA.push(...pool.splice(0,3));
-    pickB.push(...pool.splice(0,3));
-    const A=swap?2:1,B=swap?1:2;
-    pickA.forEach(i=>all[i].owner=A);
-    pickB.forEach(i=>all[i].owner=B);
-    if(!scanCompleteLine())break;
-  }
-  all.forEach(st=>{st.mt=-1});
-}
-/* 盤面に揃ったラインが1つでもあればtrue(初期配置の検査用) */
-function scanCompleteLine(){
-  const b=boardNow();
-  return LINES.some(l=>{const a=b[l[0]];return a>0&&l.every(i=>b[i]===a)});
-}
+const slotOfSt=(c,s)=>slotOf(c.pos,rnd(mulV(c.M,s.n)));
 function resetCubies(){
   cubies=[];
-  for(let i=0;i<27;i++){
+  for(let i=0;i<POS.length;i++){
     const p=POS[i],st=[];
-    for(let ax=0;ax<3;ax++)if(p[ax]!==0){
-      const n=[0,0,0];n[ax]=p[ax];
-      st.push({n,tint:TINT[ax*2+(p[ax]>0?0:1)],owner:0,mt:-1});
+    for(let ax=0;ax<3;ax++)if(Math.abs(p[ax])===1.5){
+      const n=[0,0,0];n[ax]=Math.sign(p[ax]);
+      st.push({n,tint:TINT[ax*2+(p[ax]>0?0:1)],v:0,mt:-1});
     }
     cubies.push({id:i,pos:p.slice(),M:[1,0,0,0,1,0,0,0,1],st});
   }
 }
-resetCubies();
-const slotOfSt=(c,s)=>slotOf(c.pos,rnd(mulV(c.M,s.n)));
-function boardNow(){const b=new Array(NCELL).fill(0);for(const c of cubies)for(const s of c.st)b[slotOfSt(c,s)]=s.owner;return b}
 function stickerMap(){const m=[];for(const c of cubies)for(const s of c.st)m[slotOfSt(c,s)]=s;return m}
+function boardNow(){return stickerMap().map(s=>s.v)}
+function placePieces(){const m=stickerMap(),b=startBoard();m.forEach((s,i)=>{s.v=b[i];s.mt=-1;s.flip=false})}
+resetCubies();placePieces();
 
 /* free view: a rotation matrix we turn around the screen axes (no limits) */
 function orth(M){
@@ -675,25 +572,6 @@ function focusDir(d,force){
   const g=[d[0]/l,d[1]/l,d[2]/l];
   if(!force&&performance.now()<camHold){pendingGoal=g;return}
   camGoal=g;
-}
-/* 自分の操作で新しくできたライン(操作前の成立一覧 before と比べる)。状態は変えない */
-/* 相手(who)の操作で新しく揃ったライン(あればその線、なければnull) */
-function newLineOf(before,who){
-  const k=formedKeys(boardNow(),who).find(k=>!before.includes(k));
-  return k===undefined?null:LINES[k];
-}
-function findNewLine(before){
-  const k=formedKeys(boardNow(),1).find(k=>!before.includes(k));
-  return k===undefined?null:LINES[k];
-}
-/* 自分の手で新しいラインができたら、そのラインの面へカメラを移す */
-function focusLine(l){
-  if(!l)return;
-  const st=stickerMap()[l[0]];
-  const c=st&&cubies.find(c=>c.st.includes(st));
-  if(!c)return;
-  camHold=performance.now()+1800;
-  focusDir(mulV(c.M,st.n),true);
 }
 /* 相手が置いたステッカーの面を正面に向ける */
 function focusSticker(st){
@@ -754,59 +632,21 @@ function orbit(dx,dy){
   orbPend=[orbPend[0]+dx,orbPend[1]+dy];
 }
 
-/* state */
-let state='title';       // title | player | busy | cpu | over
-resize(); // initial layout after state exists
-let mode='MARK';         // MARK | ROTATE (what YOU chose)
-let round=1,anim=null,hl=null,hoverSt=null,level='EASY';
-let playMode='cpu';       // cpu | pvp
-const POOL_MAX=54;       // 各陣営の回転予算(回転1回で1消費。マークは消費しない)
-const ROT_COST=1;
-let playerPool=POOL_MAX, cpuPool=POOL_MAX;
-let humanFirst=true;     // who opens the game (random each start)
-let markLeft=0,rotLeft=0,cpuMarkLeft=0,cpuRotLeft=0; // syncMarks() / syncCounts() で導出
-/* 盤面で今成立しているライン数(その陣営) */
-function countLines(b,who){let n=0;for(const l of LINES){if(b[l[0]]===who&&l.every(i=>b[i]===who))n++}return n}
-function curLines(who){return countLines(boardNow(),who)}
-function lineCount(who){return curLines(who)}
-/* 成立中のライン(LINESの添字の一覧) */
-function formedKeys(b,who){const out=[];LINES.forEach((l,k)=>{if(l.every(i=>b[i]===who))out.push(k)});return out}
-/* MARK: 自分のラインが1本以上成立していれば使える。1ターン1回はMARKがターンを終えることで保証 */
-function syncMarks(){markLeft=(state==='player'&&!markedThisTurn)?markStock[1]:0;cpuMarkLeft=markStock[2]}
-/* 回転予算の表示用 */
-function syncCounts(){rotLeft=playerPool;cpuRotLeft=cpuPool}
-syncCounts();
-/* 今、盤面で完成しているラインのステッカー */
-function formedStickers(){
-  const b=boardNow(),map=stickerMap(),set=new Set();
-  for(const l of LINES){
-    const a=b[l[0]];
-    if((a===1||a===2)&&l.every(i=>b[i]===a))l.forEach(i=>set.add(map[i]));
-  }
-  return set;
-}
-let rotatedThisTurn=false; // このターンで回転したか(ターン終了ボタンの表示に使う)
-let markWindow=false;      // 自分の操作でラインが揃った直後だけMARKできる(次の操作で閉じる)
-let placedThisTurn=false;  // このターンで駒を置いたか
-let rotLockTurn=false;
-let markedThisTurn=false;  // このターンでMARKを使ったか(MARKの後も回転・ターン終了はできる)     // ROTATEでラインが揃ったら、そのターンはこれ以上ROTATEできない
-let oppHL=null;            // 相手が直前に行った手の場所。自分のターンが終わるまで残す
-let oppHLColor='#ffd400';  // 配置・回転は黄色、MARKは緑
-/* 相手の手の場所を記録: 配置/MARKは1マス、回転は回した層の全ステッカー */
-function setOppHLSticker(...sts){oppHL=new Set(sts.filter(Boolean));oppHLColor='#ffd400'}
-function setOppHLMark(st){oppHL=new Set([st]);oppHLColor='#3ddc52'}
-function setOppHLLayer(axis,layer){
-  const set=new Set();
-  for(const c of cubies)if(c.pos[axis]===layer)c.st.forEach(st=>set.add(st));
-  oppHL=set;oppHLColor='#ffd400';
-}
-let markUsed=[0,0,0];      // MARKの使用回数(陣営ごと)
-let markStock=[0,0,0];     // 累積するMARK権(ターン終了時点で残っていた「ターン中に作ったライン」の数)
-let turnStart=[null,[],[]]; // 各陣営のターン開始時点で成立していたライン
-let cpuMarkWindow=false;   // CPUも同じ(揃えた直後のみ)
-let turnHist=[];           // undo stack for CURRENT turn only (rotates)
-let hits=[];
 
+/* ---------- state ---------- */
+let state='title';       // title | player | busy | cpu | over
+let mode='MOVE',round=1,anim=null,hoverSt=null,level='EASY';
+let playMode='cpu';      // cpu | pvp
+let me=1;                // 自分の色: 1=白(先手) 2=黒
+let turn=1,ply=0,rotLeft=[0,ROT_MAX,ROT_MAX],lastRot=-1;
+let selected=null,legal=[],lastMarks=new Set(),history=[];
+let hits=[],winCell=null,gen=0;   // gen: 対局の世代(古いタイマーを無効にする)
+resize();
+const $=id=>document.getElementById(id);
+const later=(fn,ms)=>{const g=gen;setTimeout(()=>{if(g===gen)fn()},ms)};
+const engineState=()=>({b:boardNow(),turn,rot:rotLeft.slice(),last:lastRot,ply,prev:prevBoard});
+let prevBoard=null,turnBoard=null;   // 相手の手番の前 / 今の手番の開始時
+let pending=[],pendingSnap=null;     // 確定前の回転
 /* ---------- multiplayer (PeerJS) ---------- */
 const PEER_OPTS={
   debug:1,
@@ -862,96 +702,49 @@ function wireConn(c){
   });
   c.on('error',e=>console.warn('conn error',e));
 }
+
 function bootGameFromNet(asHost,hostIsFirst){
   if(netStarted)return;
   netStarted=true;
-  humanFirst=asHost?!!hostIsFirst:!hostIsFirst;
-  assignSeatsFromFlags();
-  document.getElementById('title').classList.add('hidden');
-  document.getElementById('game').classList.remove('hidden');
+  me=(asHost===!!hostIsFirst)?1:2;
+  $('title').classList.add('hidden');$('game').classList.remove('hidden');
   setNetWait(false);
-  const cl=document.querySelector('#legend .who.cpu'),yl=document.querySelector('#legend .who.you');
-  if(cl)cl.textContent=oppTag();
-  if(yl)yl.textContent=myTag();
-  resetCubies();placeStones();hl=null;anim=null;round=1;mode='MARK';hoverSt=null;
-  rotatedThisTurn=false;clearTurnHist();userView=frontView();
-  document.getElementById('result').classList.add('hidden');
-  ['turn','modes','hint','legend'].forEach(id=>document.getElementById(id).classList.remove('hidden'));
-  showDealKnown();
+  startGame();
 }
 function onNetData(msg){
   if(!msg||!msg.type)return;
-  if(msg.type==='start'){
-    oppName=(msg.hostName||'').slice(0,8);
-    stoneSeed=(msg.seed===undefined)?null:(msg.seed>>>0);
-    bootGameFromNet(false,!!msg.hostIsFirst);
-    return;
-  }
+  if(msg.type==='start'){oppName=(msg.hostName||'').slice(0,8);bootGameFromNet(false,!!msg.hostIsFirst);return}
   if(msg.type==='ping'){
-    // 参加側が名前を送ってきたらゲーム開始(ホストのみ)
     if(isHost&&!netStarted&&!startSent){oppName=(msg.name||'').slice(0,8);hostStartGame()}
     netSend({type:'pong'});return
   }
-  if(msg.type==='pong')return;
-  if(state==='title'||state==='over')return;
-  if(msg.type==='place'){
-    const st=stickerMap()[msg.i];
-    if(!st||st.owner!==0)return;
-    state='busy';oppHist=[];
-    cpuPool=Math.max(0,cpuPool-PLACE_COST);syncCounts();
-    const before=formedKeys(boardNow(),2);
-    focusSticker(st);
-    st.owner=2;st.mt=performance.now();SND.ui();setOppHLSticker(st);
-    const formed=formedKeys(boardNow(),2).some(k=>!before.includes(k));
-    if(!formed)setTimeout(()=>finishMove(2),300);
-    else{focusLine(newLineOf(before,2));setUI()}
-  }else if(msg.type==='mark'){
-    const st=stickerMap()[msg.i];
-    if(!st||st.owner!==1)return;
-    state='busy';oppHist=[];
-    const mb=formedKeys(boardNow(),2);
-    focusSticker(st);
-    st.owner=2;st.mt=performance.now();SND.mark();setOppHLMark(st);markUsed[2]++;
-    focusLine(newLineOf(mb,2));
-    setUI();   // 相手は同じターンで続けて回転などをするため、endを待つ
-  }else if(msg.type==='rot'){
-    // 相手の回転(手番はまだ終わらない)。UNDOで戻せるよう、直前の状態を記録
-    state='busy';
-    oppHist.push({cpuPool});
-    cpuPool=Math.max(0,cpuPool-ROT_COST);syncCounts();
-    focusLayer(msg.axis,msg.layer);setOppHLLayer(msg.axis,msg.layer);
-    const rb=formedKeys(boardNow(),2);
-    waitCamIdle(()=>startRot(msg.axis,msg.layer,msg.dir,()=>{focusLine(newLineOf(rb,2));setUI()}));
-  }else if(msg.type==='unrot'){
-    // 相手のUNDO: 直前の回転を逆向きに回し、記録も戻す
-    const h=oppHist.pop();oppHL=null;
-    focusLayer(msg.axis,msg.layer);
-    startRot(msg.axis,msg.layer,msg.dir,()=>{
-      if(h){
-        cpuPool=h.cpuPool;syncCounts();
-      }
-      setUI();
-    },UNDO_MS);
-  }else if(msg.type==='end'){
-    state='busy';oppHist=[];
-    setTimeout(()=>finishMove(2),200);
-  }
+  if(msg.type==='move'){netQueue.push(msg);pumpNet()}
 }
-let oppHist=[];   // 相手の回転ごとの記録(相手のUNDOに対応するため)
-function assignSeatsFromFlags(){
-  playerPool=POOL_MAX;cpuPool=POOL_MAX;syncCounts();markLeft=0;cpuMarkLeft=0;markWindow=false;cpuMarkWindow=false;placedThisTurn=false;markStock=[0,0,0];markUsed=[0,0,0];turnStart=[null,[],[]];markedThisTurn=false;rotLockTurn=false;
+/* 相手の手は順番に処理し、正しい手だけ受け付ける */
+let netQueue=[];
+function pumpNet(){
+  if(state==='title'||state==='over'||!netQueue.length)return;
+  if(state!=='cpu'||anim){later(pumpNet,120);return}
+  const m=netQueue.shift().m;
+  const st=engineState();
+  if(Array.isArray(m.rs)){
+    if(m.rs.length&&m.rs.length<=8&&pow[turn]>=NEED&&m.rs.every(r=>ROTS[r]))special(m.rs,turn);
+    return;
+  }
+  const ok=genMoves(st).find(x=>!x.rs&&x.t===m.t&&x.pass===m.pass);
+  if(ok)perform(ok);
 }
 function genRoomCode(){
   const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let s='';for(let i=0;i<6;i++)s+=chars[Math.floor(Math.random()*chars.length)];
   return s;
 }
+
 function hostStartGame(){
   const hostIsFirst=Math.random()<0.5;
   startSent=true;
-  stoneSeed=(Math.random()*4294967296)>>>0;
   setNetWait(true,'STARTING…',roomCode);
-  netSend({type:'start',hostIsFirst,hostName:myName(),seed:stoneSeed});
+  netSend({type:'start',hostIsFirst,hostName:myName()});
   setTimeout(()=>bootGameFromNet(true,hostIsFirst),120);
 }
 function makePeer(id){
@@ -967,7 +760,7 @@ function startHost(code){
   netDestroy();
   playMode='pvp';isHost=true;roomCode=code;
   setNetWait(true,'CONNECTING TO SERVER…',code);
-  try{peer=makePeer('ttr-'+code)}catch(e){
+  try{peer=makePeer('otr-'+code)}catch(e){
     setNetWait(true,'PEER CREATE FAILED','');
     return;
   }
@@ -1021,7 +814,7 @@ function startJoin(code){
     tries++;
     setNetWait(true,tries===1?'JOINING ROOM':'RETRY '+tries+'/12',code);
     let settled=false;
-    const c=peer.connect('ttr-'+code,{reliable:true,serialization:'json'});
+    const c=peer.connect('otr-'+code,{reliable:true,serialization:'json'});
     const fail=why=>{
       if(settled||netStarted)return;
       settled=true;
@@ -1054,7 +847,7 @@ function startJoin(code){
     setTimeout(()=>{setNetWait(false);netDestroy()},2500);
   });
 }
-const ONLINE_ROOM='OLLOBBY';
+const ONLINE_ROOM='OTLOBBY';
 function startOnline(){
   if(typeof Peer==='undefined'){
     const s=document.getElementById('titleStatus');
@@ -1088,7 +881,7 @@ function onlineTry(tries){
     try{p.destroy()}catch(e){}
     if(peer===p)peer=null;
     let h;
-    try{h=makePeer('ttr-'+room)}catch(e){setNetWait(true,'PEER CREATE FAILED','');return}
+    try{h=makePeer('otr-'+room)}catch(e){setNetWait(true,'PEER CREATE FAILED','');return}
     peer=h;isHost=true;
     setNetWait(true,'WAITING FOR PLAYER',room);
     h.on('connection',c=>{
@@ -1110,7 +903,7 @@ function onlineTry(tries){
     });
   };
   p.on('open',()=>{
-    const c=p.connect('ttr-'+room,{reliable:true,serialization:'json'});
+    const c=p.connect('otr-'+room,{reliable:true,serialization:'json'});
     timer=setTimeout(()=>{
       if(settled)return;
       try{c.close()}catch(e){}
@@ -1139,73 +932,6 @@ function onlineTry(tries){
     setTimeout(()=>{setNetWait(false);netDestroy()},2000);
   });
 }
-function showDealKnown(){
-  // 先手は両者のホストが決めた結果(humanFirst)で一致している。
-  // 演出: 両者の名前が入れ替わって点滅 → 先手の名前で止まる → ゲーム開始
-  state='busy';
-  const deal=document.getElementById('deal');
-  const name=document.getElementById('dealName');
-  const sub=document.getElementById('dealSub');
-  const a=myTag(),b=oppTag();
-  deal.classList.remove('hidden');void deal.offsetWidth;deal.classList.add('show');
-  name.classList.remove('pop');
-  name.textContent='···';
-  sub.textContent='';
-  SND.ui();
-  let n=0;
-  const flick=setInterval(()=>{
-    name.textContent=n%2===0?a:b;
-    n++;
-    if(n>8){
-      clearInterval(flick);
-      name.textContent=humanFirst?a:b;
-      name.classList.add('pop');
-      sub.textContent=humanFirst?(a+' GOES FIRST'):(b+' GOES FIRST');
-      SND.ui();
-      setTimeout(()=>{
-        deal.classList.add('hidden');deal.classList.remove('show');
-        beginPlay();
-      },1100);
-    }
-  },90);
-}
-
-function cloneCubies(){
-  return cubies.map(c=>({
-    id:c.id,pos:c.pos.slice(),M:c.M.slice(),
-    st:c.st.map(s=>({n:s.n.slice(),tint:s.tint,owner:s.owner,mt:s.mt}))
-  }));
-}
-/* Snapshot before a rotate within the current turn */
-function pushTurnHist(r){
-  turnHist.push({
-    rot:{axis:r.axis,layer:r.layer,dir:r.dir},
-    cubies:cloneCubies(),
-    playerPool,rotatedThisTurn,mode
-  });
-}
-function clearTurnHist(){turnHist=[];}
-function canUndo(){
-  return turnHist.length>0&&state==='player'&&!anim;
-}
-function doUndo(){
-  if(!canUndo())return;
-  const s=turnHist.pop();
-  state='busy';hoverSt=null;hl=null;setUI();
-  // 直前の回転を逆向きに回して戻す(キューブを実際に回す演出)
-  if(playMode==='pvp')netSend({type:'unrot',axis:s.rot.axis,layer:s.rot.layer,dir:-s.rot.dir});
-  startRot(s.rot.axis,s.rot.layer,-s.rot.dir,()=>{
-    cubies=s.cubies;
-    playerPool=s.playerPool;syncCounts();
-    rotatedThisTurn=s.rotatedThisTurn;
-    mode=s.mode;
-    state='player';
-    setUI();
-    SND.ui();
-  },UNDO_MS);
-}
-const UNDO_MS=300;
-
 /* ---------- sound ---------- */
 let AC=null,soundOn=true;
 function tone(f1,f2,dur,type,vol,delay){
@@ -1217,6 +943,7 @@ function tone(f1,f2,dur,type,vol,delay){
   o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+dur+.03);
 }
 const SND={
+  move:()=>tone(520,240,.09,'triangle',.1),
   ui:()=>tone(900,700,.05,'square',.035),
   mark:()=>tone(1300,520,.07,'square',.07),
   rot:()=>{tone(150,70,.3,'sawtooth',.05);[0,.08,.16,.24].forEach(d=>tone(320,180,.03,'square',.035,d))},
@@ -1268,55 +995,126 @@ function glyph(kind,fc,u,v,nw,prog,col){
   ctx.stroke();
 }
 
+
+/* ---------- pieces (3D) ---------- */
+/* 駒のモデル: 足元が原点、+yが上。単位はマス1辺=1 */
+function buildDisc(){
+  const F=[],N=28,pr=[[0,0],[.3,0],[.345,.025],[.355,.065],[.345,.105],[.3,.13],[0,.13]];
+  const pt=(r,y,k)=>[r*Math.cos(k/N*2*Math.PI),y-.065,r*Math.sin(k/N*2*Math.PI)];
+  for(let i=0;i+1<pr.length;i++){
+    const [r1,y1]=pr[i],[r2,y2]=pr[i+1],top=(y1+y2)/2>.065,l=Math.hypot(y2-y1,r2-r1);
+    for(let k=0;k<N;k++){
+      const m=(k+.5)/N*2*Math.PI;
+      F.push({top,p:[pt(r1,y1,k),pt(r1,y1,k+1),pt(r2,y2,k+1),pt(r2,y2,k)],
+        n:[(y2-y1)/l*Math.cos(m),(r1-r2)/l,(y2-y1)/l*Math.sin(m)]});
+    }
+  }
+  return F;
+}
+const DISC_MODEL=buildDisc();
+const unit=a=>{const l=Math.hypot(...a)||1;return [a[0]/l,a[1]/l,a[2]/l]};
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const LIGHT=unit([-.45,.65,.6]),HALF=unit([LIGHT[0],LIGHT[1],LIGHT[2]+1]);
+const toScreen=p=>{const k=F_OF()/(D-p[2]);return [CX+p[0]*k,CY-p[1]*k]};
+function hull(pts){
+  pts=pts.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+  const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+  const half=l=>{const h=[];for(const p of l){while(h.length>1&&cr(h[h.length-2],h[h.length-1],p)<=0)h.pop();h.push(p)}h.pop();return h};
+  return half(pts).concat(half(pts.slice().reverse()));
+}
+/* fc=マスの中心, nw=面の向き, flip=裏返りの進み具合(0→1)。石の輪郭を返す */
+function drawPiece(v,fc,nw,scale,flip){
+  const black=sideOf(v)===1,n=mulV(VM,nw),c=mulV(VM,fc);
+  const u=unit(cross(n,Math.abs(n[1])<.9?[0,1,0]:[1,0,0])),w=cross(n,u);
+  const th=Math.PI*(1-flip),cs=Math.cos(th),sn=Math.sin(th),h=.075+.45*Math.sin(Math.PI*flip);
+  const N=p=>{const y=p[1]*cs-p[2]*sn,z=p[1]*sn+p[2]*cs;return [0,1,2].map(i=>p[0]*u[i]+y*n[i]+z*w[i])};
+  const V=p=>{const q=N(p);return [0,1,2].map(i=>c[i]+n[i]*h*scale+q[i]*scale)};
+  const list=[],all=[];
+  for(const f of DISC_MODEL){
+    const pts=f.p.map(V),nv=N(f.n),m=[0,1,2].map(i=>pts.reduce((a,p)=>a+p[i],0)/pts.length);
+    const s=pts.map(toScreen);all.push(...s);
+    if(-m[0]*nv[0]-m[1]*nv[1]+(D-m[2])*nv[2]<=0)continue;
+    list.push({s,nv,black:f.top?black:!black,d:m[0]*m[0]+m[1]*m[1]+(D-m[2])*(D-m[2])});
+  }
+  list.sort((a,b)=>b.d-a.d);
+  const sh=[];
+  for(let i=0;i<20;i++){const a=i/20*2*Math.PI;sh.push(toScreen([0,1,2].map(k=>c[k]+n[k]*.01+scale*.39*(Math.cos(a)*u[k]+Math.sin(a)*w[k]))))}
+  poly(sh,'rgba(0,0,0,.2)');
+  for(const f of list)poly(f.s,null,'#222',2);
+  for(const f of list){
+    const dif=Math.max(0,dot(f.nv,LIGHT)),sp=Math.pow(Math.max(0,dot(f.nv,HALF)),30);
+    const rgb=f.black?[36,38,44].map(x=>x*(.6+.9*dif)+90*sp):[255,249,236].map(x=>x*(.64+.36*dif)+25*sp);
+    const col='rgb('+rgb.map(x=>Math.min(255,x|0)).join(',')+')';
+    poly(f.s,col,col,.8);
+  }
+  return hull(all);
+}
 /* ---------- drawing ---------- */
 function draw(now){
   ctx.clearRect(0,0,W,H);
   VM=userView;
-  const faces=[],cam=[0,0,D];
+  const faces=[],cam=[0,0,D],behind=[],front=[];
   for(const c of cubies){
-    let R=null;
-    if(anim&&c.pos[anim.axis]===anim.layer)R=rotM(anim.axis,anim.ang);
-    const cen=R?mulV(R,c.pos):c.pos,Mw=R?mulM(R,c.M):c.M;
+    let Rm=null;
+    if(anim&&c.pos[anim.axis]===anim.layer)Rm=rotM(anim.axis,anim.ang);
+    const cen=Rm?mulV(Rm,c.pos):c.pos,Mw=Rm?mulM(Rm,c.M):c.M;
     for(let ax=0;ax<3;ax++)for(const sg of [-1,1]){
       const nl=[0,0,0];nl[ax]=sg;
       const nw=mulV(Mw,nl);
       const fc=[cen[0]+nw[0]*.5,cen[1]+nw[1]*.5,cen[2]+nw[2]*.5];
       const fv=mulV(VM,fc),nv=mulV(VM,nw);
-      if(nv[0]*(cam[0]-fv[0])+nv[1]*(cam[1]-fv[1])+nv[2]*(cam[2]-fv[2])<=0)continue;
-      faces.push({c,nw,fc,u:mulV(Mw,AX[(ax+1)%3]),v:mulV(Mw,AX[(ax+2)%3]),
+      const facing=nv[0]*(cam[0]-fv[0])+nv[1]*(cam[1]-fv[1])+nv[2]*(cam[2]-fv[2]);
+      if(facing<=0){ // 裏側の面の駒は、キューブより先に描く(輪郭からはみ出る部分だけ見える)
+        const s=c.st.find(s=>s.n[ax]===sg);
+        if(s&&s.v)behind.push({st:s,fc,nw,d:(D-fv[2])});
+        continue;
+      }
+      faces.push({c,nw,fc,u:mulV(Mw,AX[(ax+1)%3]),v:mulV(Mw,AX[(ax+2)%3]),face:nv[2],
         dist:fv[0]*fv[0]+fv[1]*fv[1]+(D-fv[2])*(D-fv[2]),
         st:c.st.find(s=>s.n[ax]===sg)});
     }
   }
   faces.sort((a,b)=>b.dist-a.dist);
   hits=[];
-  const pulse=.5+.5*Math.sin(now/170);
-  const formed=formedStickers();
+  const map=stickerMap(),targetsSet=new Set(myTurn()&&mode==='MOVE'&&!pending.length?places(boardNow(),me).map(i=>map[i]):[]);
+  const sizeOf=st=>st.mt<0||st.flip?1:.7+.3*easeBack(clamp((now-st.mt)/300,0,1));
+  const flipOf=st=>st.flip?ease(clamp((now-st.mt)/450,0,1)):1;
+  behind.sort((a,b)=>b.d-a.d);
+  for(const p of behind)p.st.scr=toScreen(mulV(VM,p.fc)),drawPiece(p.st.v,p.fc,p.nw,sizeOf(p.st),flipOf(p.st));
   for(const f of faces){
     poly(quad(f.fc,f.u,f.v,.5),BODY,BODY,1.2);
     const st=f.st;
     if(!st)continue;
     const off=[f.nw[0]*.003,f.nw[1]*.003,f.nw[2]*.003];
     const sp=quad(f.fc,f.u,f.v,.43,off);
-    const win=hl&&hl.has(st);
-    const ow=st.owner;
-    let fill=st.tint,mc='#000';
-    if(ow===1){fill='#fff';mc='#000'}
-    else if(ow===2){fill='#050505';mc='#fff'}
-    if(win){fill=pulse>.5?ACC:'#c42a25';mc='#fff'}
-    else if(formed&&formed.has(st)){fill='#c42a25';mc='#fff'}
-    poly(sp,fill,ow===2&&!win?'#4a4a4a':null,1.5);
-    if(oppHL&&oppHL.has(st)){ctx.globalAlpha=.35+.25*Math.sin(now/160);poly(sp,oppHLColor,null,0);ctx.globalAlpha=1}
-    if(ow>0){
-      const prog=st.mt<0?1:easeBack(clamp((now-st.mt)/300,0,1));
-      glyph(ow,f.fc,f.u,f.v,f.nw,Math.max(.01,prog),mc);
-    }else if(hoverSt===st&&mode==='MARK'&&markLeft>0&&state==='player'&&!anim){
-      ctx.globalAlpha=.4;glyph(1,f.fc,f.u,f.v,f.nw,1,'#000');ctx.globalAlpha=1;
-    }else if(hoverSt===st&&mode==='PLACE'&&placeOK()&&!anim){
-      ctx.globalAlpha=.4;glyph(1,f.fc,f.u,f.v,f.nw,1,'#000');ctx.globalAlpha=1;
+    let fill=st.tint;
+    poly(sp,fill,null);
+    if(lastMarks.has(st)){ctx.globalAlpha=.4;poly(sp,'#ffd400',null);ctx.globalAlpha=1}
+    if(st===selected)poly(sp,'#6cb6ff','#1769c2',3);
+    else if(st===hoverSt)poly(sp,null,'#1769c2',2);
+    if(targetsSet.has(st)){
+      if(st.v)poly(sp,null,ACC,4);
+      else{const p=proj(f.fc);ctx.fillStyle='rgba(255,255,255,.8)';ctx.beginPath();ctx.arc(p[0],p[1],p[2]*.11,0,7);ctx.fill()}
     }
-    hits.push({poly:sp,c:f.c,st,nw:rnd(f.nw)});
+    const h={poly:sp,c:f.c,st,nw:rnd(f.nw)};st.scr=proj(f.fc).slice(0,2);
+    hits.push(h);
+    if(st.v)front.push({f,h});
   }
+  /* 各面の優勢を縁の色で表示(黒か白。同数は縁なし) */
+  if(!anim&&state!=='title'){
+    const b=boardNow();
+    for(let i=0;i<6;i++){
+      const d=faceDiff(b,i);if(!d)continue;
+      const ax=i>>1,g=i%2?-1:1,n=[0,0,0];n[ax]=g;
+      const nv=mulV(VM,n),c=[n[0]*2.01,n[1]*2.01,n[2]*2.01],cv2=mulV(VM,c);
+      if(-nv[0]*cv2[0]-nv[1]*cv2[1]+nv[2]*(D-cv2[2])<=0)continue;
+      const q=quad(c,AX[(ax+1)%3],AX[(ax+2)%3],1.97);
+      poly(q,null,d>0?'#111':'#fff',5);
+    }
+  }
+  front.sort((a,b)=>b.f.dist-a.f.dist);
+  for(const {f,h} of front){const q=h.st.drop?Math.max(0,1-(now-h.st.drop)/230):0,z=q*q*3;h.body=drawPiece(h.st.v,f.fc.map((v,i)=>v+f.nw[i]*z),f.nw,sizeOf(h.st),flipOf(h.st))}
 }
 function inPoly(p,x,y){
   let ins=false;
@@ -1348,364 +1146,234 @@ function updateAnim(now){
   }
 }
 
+
 /* ---------- turn flow ---------- */
-const $=id=>document.getElementById(id);
-let lastWho=2;
-/* 回転は残コストがあれば自由に使える(相手リーチの阻止に限定しない) */
-function blocksOpp(r,who){
-  return (who===1?playerPool:cpuPool)>=ROT_COST;
-}
-function rotOK(who){return ROTS.some(r=>blocksOpp(r,who))}
-function playerMarkOK(){return markLeft>0}
-function playerRotOK(){return !rotLockTurn&&rotOK(1)}
-function placeOK(){return state==='player'&&!anim&&!rotatedThisTurn&&!placedThisTurn&&playerPool>=PLACE_COST&&boardNow().some(x=>x===0)}
-function playerHasAction(){return playerMarkOK()||playerRotOK()||placeOK()}
-/* 表示が変わるときだけDOMを書き換える(同じ値の再代入による再描画・リフローを防ぐ) */
-function _setT(id,t){const el=$(id);if(el&&el.textContent!==t)el.textContent=t}
+const myTurn=()=>state==='player'&&turn===me&&!anim;
+function clearSel(){selected=null;legal=[]}
 function setUI(){
-  syncMarks();
-  const mine=state==='player';
-  const opp=oppTag();
-  const oppTurn=opp+' TURN';
-  _setT('turn',state==='over'?'':(mine||(state==='busy'&&lastWho===2)?'YOUR TURN':oppTurn));
-  if(state==='busy'&&lastWho===1)_setT('turn',oppTurn);
-  if(state==='busy'&&lastWho===2)_setT('turn','YOUR TURN');
-  const cpuWho=document.querySelector('#legend .who.cpu');
-  if(cpuWho)cpuWho.textContent=opp;
-  const youWho=document.querySelector('#legend .who.you');
-  if(youWho)youWho.textContent=myTag();
   const can=state==='player';
-  const canMark=can&&markLeft>0;
-  const canRot=can&&playerRotOK();
-  const canPlace=can&&placeOK();
-  // auto-switch mode when current choice is exhausted
-  if(can&&mode==='MARK'&&!canMark&&canRot)mode='ROTATE';
-  if(can&&mode==='ROTATE'&&!canRot&&canMark)mode='MARK';
-  if(can&&mode==='PLACE'&&!canPlace)mode=canMark?'MARK':(canRot?'ROTATE':'MARK');
-  if(can&&mode!=='PLACE'&&!canMark&&!canRot&&canPlace)mode='PLACE';
-  $('mPlace').disabled=!canPlace;
-  $('mPlace').classList.toggle('on',mode==='PLACE'&&canPlace);
-  $('mMark').disabled=!canMark;
-  $('mRot').disabled=!canRot;
-  $('mMark').classList.toggle('on',mode==='MARK'&&canMark);
-  $('mRot').classList.toggle('on',mode==='ROTATE'&&canRot);
-  // END TURN: after rotate, or when no marks left (must rotate/end)
-  const endBtn=$('mEnd');
-  if(endBtn){
-    const showEnd=can&&(rotatedThisTurn||placedThisTurn||markedThisTurn||!playerHasAction());
-    endBtn.classList.toggle('hidden',!showEnd);
-    endBtn.disabled=!showEnd;
+  const b=boardNow(),opp=3-me;
+  const canRot=can&&rotLeft[me]>0;
+  if(pending.length)mode='ROTATE';
+  else if(!canRot&&mode==='ROTATE')mode='MOVE';
+  $('turn').classList.toggle('white',turn===2);
+  document.querySelector('#legend .who.you').classList.toggle('white',me===2);
+  document.querySelector('#legend .who.cpu').classList.toggle('white',me===1);
+  $('turn').textContent=turn===me?'YOUR TURN':oppTag()+' TURN';
+  document.querySelector('#legend .who.cpu').textContent=oppTag();
+  document.querySelector('#legend .who.you').textContent=myTag();
+  $('mMove').disabled=!can||pending.length>0;$('mRot').disabled=!canRot&&!pending.length;
+  $('mMove').classList.toggle('on',mode==='MOVE');
+  $('mRot').classList.toggle('on',mode==='ROTATE');
+  $('mRot').querySelector('.cost').textContent=rotLeft[me];
+  let hint='';
+  if(can){
+    if(mode==='ROTATE')hint=!pending.length?'面をドラッグして回転（この手番は置けません）'
+      :okSpin({b:turnBoard,prev:prevBoard,turn},b)?'回転 '+pending.length+'/'+ROT_TURN+'。CONFIRMで'+caught(b,me).length+'枚裏返る'
+      :'この盤面ではCONFIRMできません（元の形に戻っています）';
+    else hint='白い点のマスをタップ（あなたは'+(me===1?'黒':'白')+'）';
   }
-  if(!can){
-    _setT('hint','');
-  }else if(!playerHasAction()){
-    _setT('hint','No moves left. End turn.');
-  }else if(mode==='PLACE'&&canPlace){
-    _setT('hint','Tap an empty square to place a stone (costs '+PLACE_COST+' rotation budget).');
-  }else if(mode==='MARK'&&canMark){
-    _setT('hint','Convert a CPU mark (uses one stored mark).');
-  }else if(mode==='ROTATE'&&canRot){
-    _setT('hint',rotatedThisTurn?'Rotate more, or end turn.':'Drag a face to rotate.');
-  }else if(markLeft<=0){
-    _setT('hint','No marks left. Rotate only.');
+  $('stepBack').disabled=$('redo').disabled=!can;
+  $('confirm').disabled=!can||!pending.length||!okSpin({b:turnBoard,prev:prevBoard,turn},b);
+  $('spinBtns').classList.toggle('hidden',!(turn===me&&(state==='player'||state==='busy')&&pending.length));
+  const stuck=can&&!pending.length&&!places(b,me).length;
+  if(stuck&&mode==='MOVE')hint=rotLeft[me]>0?'置ける場所がありません。回すかパス':'置ける場所がありません';
+  $('pass').classList.toggle('hidden',!stuck);
+  $('hint').textContent=hint;
+  const n=[0,0,0];b.forEach(v=>{if(v)n[sideOf(v)]++});
+  $('pMarks').textContent='FACE '+faceCount(b)[me]+' / DISC '+n[me];$('cMarks').textContent='FACE '+faceCount(b)[opp]+' / DISC '+n[opp];
+  $('roundTop').textContent='ROUND '+(Math.floor(ply/2)+1);
+  $('undo').classList.toggle('hidden',playMode!=='cpu');
+  $('undo').disabled=!(can&&history.length&&!pending.length);
+  cv.style.cursor=can&&mode==='ROTATE'?'grab':'default';
+}
+const snapshot=()=>({cubies:cubies.map(c=>({id:c.id,pos:c.pos.slice(),M:c.M.slice(),st:c.st.map(s=>({n:s.n,tint:s.tint,v:s.v,mt:-1,flip:false}))})),
+  turn,ply,rotLeft:rotLeft.slice(),lastRot,prevBoard,turnBoard});
+/* 手を実行する(自分・CPU・通信相手で共通)
+   {r}=自分の回転を1回(確定前) / {rs}=相手の回転の手番 / {t}=石を置く / {pass} */
+function perform(m){
+  const mine=turn===me;
+  if(m.r!==undefined){
+    if(!pending.length)pendingSnap=snapshot();
+    pending.push(m.r);
+    state='busy';clearSel();hoverSt=null;
+    spinOne(m.r,()=>{state='player';setUI()});
+    return;
+  }
+  if(mine){
+    history.push(snapshot());
+    if(playMode==='pvp')netSend({type:'move',m:{t:m.t,pass:m.pass}});
+  }
+  state='busy';clearSel();hoverSt=null;
+  if(m.rs){
+    const next=i=>{
+      if(i>=m.rs.length){finishSpin();return}
+      if(!mine){const r=ROTS[m.rs[i]];focusLayer(r.axis,r.layer)}
+      spinOne(m.rs[i],()=>next(i+1));
+    };
+    next(0);
+  }else if(m.pass){
+    if(lastRot===-2)ply=PLY_MAX-1;
+    lastRot=-2;lastMarks=new Set();setUI();$('hint').textContent='パス';
+    later(endTurn,900);
   }else{
-    _setT('hint','No rotates left. Place a mark.');
-  }
-  const setStat=(id,label,n,lowAt)=>{
-    const el=$(id);if(!el)return;
-    el.textContent=label+' '+n;
-    el.classList.toggle('low',n<=lowAt);
-  };
-  const rt=$('roundTop');if(rt)rt.textContent='ROUND '+round;
-  // 選択パネルのMARK横: 今使えるMARKの回数(単位つき)
-  const mcost=$('mMark')&&$('mMark').querySelector('.cost');
-  if(mcost)mcost.textContent=markLeft+(markLeft===1?' use':' uses');
-  // 駒の数: YOU / CPUそれぞれ、盤面上の自分の駒数
-  const pieces=boardNow().reduce((a,x)=>{if(x===1)a[0]++;else if(x===2)a[1]++;return a},[0,0]);
-  setStat('pMarks','PIECE',pieces[0],2);
-  setStat('cMarks','PIECE',pieces[1],2);
-  setStat('pRots','ROTATE',rotLeft,5);
-  setStat('cRots','ROTATE',cpuRotLeft,5);
-  const undoBtn=$('undo');
-  if(undoBtn)undoBtn.disabled=!canUndo();
-  cv.style.cursor=can?(mode==='MARK'&&canMark?'default':(mode==='ROTATE'&&canRot?'grab':'default')):'default';
-}
-/* 盤面で完成したラインの履歴をエンジン用の形式に変換 */
-function lineStateForCpu(){
-  const ls=[new Uint8Array(LINES.length),new Uint8Array(LINES.length)];
-  LINES.forEach((l,k)=>{const b=boardNow();if(l.every(i=>b[i]===1))ls[0][k]=1;if(l.every(i=>b[i]===2))ls[1][k]=1});
-  return ls;
-}
-/* 勝敗: 駒が2個以下になった側は即負け。どちらかの回転予算が尽きたら終了し、駒の多い方が勝ち */
-function gameResult(){
-  const b=boardNow(),[s1,s2]=stoneCountsOf(b);
-  const lose1=s1<=2,lose2=s2<=2;
-  if(lose1||lose2){
-    if(lose1&&lose2)return s1>s2?'P':s2>s1?'C':'D';
-    return lose1?'C':'P';
-  }
-  if(playerPool>0||cpuPool>0)return null;   // 両者の回転予算が尽きるまで続ける
-  return s1>s2?'P':s2>s1?'C':'D';
-}
-function finishMove(who){
-  lastWho=who;
-  rotLockTurn=false;markedThisTurn=false;
-  if(who===1)oppHL=null;   // 自分の手番が終わったら、相手の手の表示を消す
-  markWindow=false;cpuMarkWindow=false;placedThisTurn=false;
-  clearTurnHist();
-  const b=boardNow(),o=gameResult();
-  if(o){endGame(o,b);return}
-  // このターンに作ったライン(ターン開始時になく、今ある)の数だけ、次以降に使えるMARK権を累積
-  const made=formedKeys(b,who).filter(k=>!(turnStart[who]||[]).includes(k));
-  markStock[who]+=made.length;
-  turnStart[3-who]=formedKeys(b,3-who);   // 相手の手番が始まる時点のライン
-  syncMarks();
-  if(who===1){
-    if(!humanFirst)round++;
-    state='cpu';rotatedThisTurn=false;setUI();
-    if(playMode==='cpu')setTimeout(cpuTurn,650);
-    // pvp: wait for opponent messages
-  }else{
-    if(humanFirst)round++;
-    state='player';rotatedThisTurn=false;
-    mode=markLeft>0?'MARK':(rotLeft>0?'ROTATE':'MARK');
+    const map=stickerMap(),to=map[m.t],list=flips(boardNow(),m.t,turn),t=performance.now();
+    to.v=DISC[turn];to.mt=t;to.flip=false;to.drop=t;lastRot=-1;lastMarks=new Set([to]);
+    burst(to,t+230,false);slam(.225);
+    pow[turn]+=list.length;
+    const wait=sweep(list,turn,t+360,90,false);
+    if(!mine)focusSticker(to);
     setUI();
-    if(!playerHasAction())setTimeout(()=>endPlayerTurn(true),300);
+    later(endTurn,wait+150);
   }
 }
-/* CPUの思考を別スレッド(Web Worker)で行い、描画やカメラを止めない。
-   ワーカーは本体スクリプトの思考部分(PART 1・2)をそのまま使う */
+function spinOne(i,done){
+  const r=ROTS[i];
+  rotLeft[turn]--;
+  lastMarks=new Set(cubies.filter(c=>c.pos[r.axis]===r.layer).flatMap(c=>c.st));
+  setUI();
+  const g=gen;
+  waitCamIdle(()=>{if(g===gen)startRot(r.axis,r.layer,r.dir,done)});
+}
+function confirmSpin(){
+  if(!myTurn()||!pending.length||!okSpin({b:turnBoard,prev:prevBoard,turn},boardNow()))return;
+  history.push(pendingSnap);
+  if(playMode==='pvp')netSend({type:'move',m:{rs:pending}});
+  pending=[];mode='MOVE';state='busy';SND.ui();finishSpin();
+}
+/* 回転の手番の締め: はさんだ石を裏返して交代 */
+function finishSpin(){
+  lastRot=-1;
+  const map=stickerMap(),list=caught(boardNow(),turn),t=performance.now();
+  if(!list.length){endTurn();return}
+  for(const i of list){const st=map[i];st.v=DISC[turn];st.mt=t;st.flip=true;lastMarks.add(st)}
+  SND.mark();setUI();later(endTurn,600);
+}
+function restore(s){
+  cubies=s.cubies;turn=s.turn;ply=s.ply;rotLeft=s.rotLeft;lastRot=s.lastRot;prevBoard=s.prevBoard;turnBoard=s.turnBoard;
+  pending=[];clearSel();lastMarks=new Set();SND.ui();setUI();
+}
+function redoSpin(){if(myTurn()&&pending.length)restore(pendingSnap)}
+/* 確定前の回転を1回分だけ、逆回転で戻す */
+function stepBack(){
+  if(!myTurn()||!pending.length)return;
+  const r=ROTS[INV[pending.pop()]];
+  const layerMarks=q=>new Set(cubies.filter(c=>c.pos[q.axis]===q.layer).flatMap(c=>c.st));
+  state='busy';clearSel();hoverSt=null;
+  rotLeft[turn]++;lastMarks=layerMarks(r);setUI();
+  const g=gen;
+  waitCamIdle(()=>{if(g===gen)startRot(r.axis,r.layer,r.dir,()=>{
+    state='player';mode='ROTATE';
+    lastMarks=pending.length?layerMarks(ROTS[pending[pending.length-1]]):new Set();
+    setUI();
+  })});
+}
+function endTurn(){
+  turn=3-turn;ply++;
+  prevBoard=turnBoard;turnBoard=boardNow();
+  const ko=damage(),st=engineState(),o=ko||outcome(st);
+  if(o){endGame(o);return}
+  const b=boardNow();
+  const i=places(b,turn).length||pow[turn]>=NEED?-1:ROTS.findIndex((_,k)=>places(rotBoard(b,ROTS[(k+ply)%ROTS.length]),turn).length);
+  if(i<0){beginTurn();return}
+  /* 置ける場所がなければ、立方体が自動で1回ずれる */
+  const r=ROTS[(i+ply)%ROTS.length];
+  state='busy';banner={text:'SHIFT!',at:performance.now()};boom(.35,.5,65);setUI();
+  const g=gen;later(()=>startRot(r.axis,r.layer,r.dir,()=>{if(g===gen){turnBoard=boardNow();beginTurn()}}),500);
+}
+function beginTurn(){
+  const st=engineState();
+  if(turn===me){
+    state='player';setUI();
+    if(genMoves(st)[0].pass&&pow[me]<NEED)perform({pass:true});
+  }else{
+    state='cpu';setUI();
+    if(playMode==='cpu')later(cpuTurn,450);else pumpNet();
+  }
+}
+/* CPUの思考は別スレッド(Web Worker)で行い、描画を止めない */
 let cpuWorker=null,cpuWorkerTried=false;
 function getCpuWorker(){
   if(cpuWorkerTried)return cpuWorker;
   cpuWorkerTried=true;
   try{
-    const src=document.getElementById('main').textContent;
-    const from=src.indexOf('const AX=');
-    const to=src.lastIndexOf('/* =====',src.indexOf('PART 3 : VIEW'));
-    const body=src.slice(from,to);
-    const code="let markStock=[0,0,0],turnStart=[null,[],[]];\n"
-      +"const PLACE_COST=10,PLAN_BONUS=900;\n"+body+"\n"
-      +"onmessage=e=>{const d=e.data;markStock=d.ms;turnStart=d.ts;"
-      +"postMessage(chooseIter(d.b,d.me,d.Q,d.rt,d.P,Math.random,d.ls,d.win,d.markOK))};";
+    const src=$('main').textContent;
+    const body=src.slice(src.indexOf('const AX='),src.lastIndexOf('/* =====',src.indexOf('PART 3 : VIEW')));
+    const code=body+"\nonmessage=e=>{const d=e.data;postMessage({id:d.id,m:chooseMove(d.st,d.P,Math.random)})};";
     cpuWorker=new Worker(URL.createObjectURL(new Blob([code],{type:'text/javascript'})));
+    cpuWorker.onerror=()=>{cpuWorker=null;if(state==='cpu'&&playMode==='cpu')cpuTurn()};
   }catch(e){cpuWorker=null}
   return cpuWorker;
 }
-function askCpu(args){
-  const [b,me,Q,rt,P,ls,win,markOK]=args;
-  const local=()=>Promise.resolve(chooseIter(b,me,Q,rt,P,Math.random,ls,win,markOK));
-  const w=getCpuWorker();
-  if(!w)return local();
-  return new Promise(res=>{
-    let done=false;
-    w.onmessage=e=>{if(!done){done=true;res(e.data)}};
-    w.onerror=()=>{if(!done){done=true;cpuWorker=null;cpuWorkerTried=true;res(chooseIter(b,me,Q,rt,P,Math.random,ls,win,markOK))}};
-    w.postMessage({b,me,Q,rt,P,ls,win,markOK,ms:markStock,ts:turnStart});
-  });
+function cpuTurn(){
+  if(state!=='cpu'||playMode!=='cpu')return;
+  const st=engineState(),P=LEVELS[level],g=gen,w=getCpuWorker();
+  if(pow[turn]>=NEED){const rs=planSpecial(st.b,turn);if(rs){special(rs,turn);return}}
+  const act=m=>{if(g===gen&&state==='cpu'&&m)perform(m)};
+  if(!w){later(()=>act(chooseMove(st,P,Math.random)),30);return}
+  const id=g+':'+st.ply;
+  w.onmessage=e=>{if(e.data.id===id)act(e.data.m)};
+  w.postMessage({id,st,P});
 }
-/* カメラが目標の面へ寄り終わるまで次の回転を待つ(移動中に回転が重なると、カメラがかくつくため)。
-   待ち時間には上限を設けて、止まり続けないようにする */
 function waitCamIdle(cb,t0){
   const start=t0===undefined?performance.now():t0;
   if((camGoal||pendingGoal)&&performance.now()-start<1500){setTimeout(()=>waitCamIdle(cb,start),40);return}
   cb();
 }
-function cpuTurn(){
-  if(state!=='cpu'||playMode!=='cpu')return;
-  state='busy';lastWho=1;setUI();
-  // 先に1フレーム描画させてから思考する(カメラの動きが止まって見えないように)
-  requestAnimationFrame(()=>setTimeout(()=>cpuStep(0,false),0));
+/* 待った(CPU戦のみ): 自分の直前の手番まで戻す */
+function doUndo(){
+  if(playMode!=='cpu'||!myTurn()||!history.length)return;
+  if(pending.length)return;
+  const s=history.pop();gen++;
+  restore(s);
 }
-function cpuStep(n,win,marked){
-  const o0=gameResult();
-  if(o0){endGame(o0,boardNow());return}
-  const P=LEVELS[level]||LEVELS.EASY;
-  const b=boardNow();
-  cpuMarkWindow=!!win;
-  askCpu([b,2,[0,playerPool,cpuPool],n,P,lineStateForCpu(),!!win,markStock[2]>0&&!marked]).then(a=>cpuAct(a,n,win,marked));
-}
-function cpuAct(a,n,win,marked){
-  if(state!=='busy'||playMode!=='cpu')return;
-  if(a.type==='end'){cpuMarkWindow=false;setTimeout(()=>finishMove(2),200);return}
-  if(a.type==='place'){
-    const before=formedKeys(boardNow(),2);
-    cpuPool=Math.max(0,cpuPool-PLACE_COST);syncCounts();
-    const st=stickerMap()[a.i];focusSticker(st);st.owner=2;st.mt=performance.now();SND.ui();setOppHLSticker(st);
-    const formed=formedKeys(boardNow(),2).some(k=>!before.includes(k));
-    focusLine(newLineOf(before,2));
-    setUI();
-    setTimeout(()=>finishMove(2),420);
-  }else if(a.type==='mark'){
-    markStock[2]--;markUsed[2]++;
-    cpuMarkWindow=false;
-    const mb=formedKeys(boardNow(),2);
-    const st=stickerMap()[a.i];focusSticker(st);st.owner=2;st.mt=performance.now();SND.mark();setOppHLMark(st);
-    focusLine(newLineOf(mb,2));
-    setUI();
-    setTimeout(()=>cpuStep(n+1,false,true),420);   // MARKの後も同じターンで続けられる
-  }else{
-    cpuPool=Math.max(0,cpuPool-ROT_COST);syncCounts();
-    const r=ROTS[a.r];focusLayer(r.axis,r.layer);setOppHLLayer(r.axis,r.layer);
-    const before=formedKeys(boardNow(),2);
-    waitCamIdle(()=>startRot(r.axis,r.layer,r.dir,()=>setTimeout(()=>{
-      const formed=formedKeys(boardNow(),2).some(k=>!before.includes(k));
-      if(formed)focusLine(newLineOf(before,2));
-      cpuStep(n+1,formed,marked);   // 揃ったら回転はできない(MARKか終了のみ)。揃わなければ続けて考える
-    },320)));   // 回転の減衰を見せるための間(次の回転までに一呼吸)
-  }
-}
-/* ステッカーが盤面のどのマス(0..53)か */
-function slotOfSticker(st){const map=stickerMap();for(let i=0;i<NCELL;i++)if(map[i]===st)return i;return -1}
-/* 配置: 空きマスに自分の駒を置く。揃えば同じターンでMARKか終了を選べる。揃わなければターン終了 */
-function doPlayerPlace(st){
-  if(!placeOK()||st.owner!==0)return;
-  clearTurnHist();
-  state='busy';lastWho=2;placedThisTurn=true;
-  playerPool-=PLACE_COST;syncCounts();
-  const before=formedKeys(boardNow(),1);
-  const i=slotOfSticker(st);
-  st.owner=1;st.mt=performance.now();SND.ui();
-  if(playMode==='pvp')netSend({type:'place',i});
+function endGame(o){
+  state='over';clearSel();
+  const b=boardNow(),map=stickerMap();
   setUI();
-  setTimeout(()=>{if(playMode==='pvp')netSend({type:'end'});finishMove(1)},300);
-}
-function doPlayerMark(st){
-  if(markLeft<=0||st.owner!==2)return;
-  markStock[1]--;markUsed[1]++;   // 累積したMARK権を1つ使う
-  markWindow=false;
-  clearTurnHist();
-  state='busy';lastWho=2;
-  const before=formedKeys(boardNow(),1);
-  // find slot index for net sync
-  let slot=-1;const map=stickerMap();
-  for(let i=0;i<NCELL;i++)if(map[i]===st){slot=i;break}
-  st.owner=1;st.mt=performance.now();SND.mark();setUI();
-  if(playMode==='pvp')netSend({type:'mark',i:slot});
-  markedThisTurn=true;   // 1ターン1回。ただし、この後も回転やターン終了はできる
-  setTimeout(()=>{
-    if(state!=='busy')return;
-    state='player';setUI();
-    if(!playerHasAction())endPlayerTurn(true);
-  },400);
-}
-function doPlayerRot(r){
-  if(!blocksOpp(r,1)||rotLockTurn)return;   // 回転予算がない、またはこのターンはもう回転できない
-  pushTurnHist(r);
-  state='busy';lastWho=2;setUI();
-  playerPool-=ROT_COST;syncCounts();
-  rotatedThisTurn=true;
-  markWindow=false;            // 回転すると、揃った直後のMARK権は閉じる
-  if(playMode==='pvp')netSend({type:'rot',axis:r.axis,layer:r.layer,dir:r.dir});
-  const before=formedKeys(boardNow(),1);
-  startRot(r.axis,r.layer,r.dir,()=>{
-    const b=boardNow(),o=gameResult();
-    if(o){endGame(o,b);return}
-    const nl=findNewLine(before);
-    rotLockTurn=!!nl;          // 回転でラインが揃ったら、このターンの回転は終わり
-    markWindow=false;          // 揃った直後のMARKは廃止(累積分のみ)
-    state='player';
-    setUI();
-  });
-}
-function endPlayerTurn(force){
-  if(state!=='player')return;
-  if(!force&&!rotatedThisTurn&&!placedThisTurn&&!markedThisTurn&&playerHasAction())return;
-  clearTurnHist();
-  state='busy';lastWho=2;setUI();
-  if(playMode==='pvp')netSend({type:'end'});
-  setTimeout(()=>finishMove(1),200);
-}
-function endGame(o,b){
-  state='over';
-  hl=new Set();
-  const want=o==='P'?[1]:o==='C'?[2]:[1,2],map=stickerMap();
-  for(const l of LINES){
-    const a=b[l[0]];
-    if(a&&a===b[l[1]]&&a===b[l[2]]&&want.includes(a))l.forEach(i=>hl.add(map[i]));
-  }
-  setUI();
-  $('turn').classList.add('hidden');$('modes').classList.add('hidden');$('hint').classList.add('hidden');$('legend').classList.add('hidden');
-  if($('mEnd'))$('mEnd').classList.add('hidden');
-  setTimeout(()=>{
-    $('rtext').textContent=o==='P'?'YOU WIN':o==='C'?'YOU LOSE':'DRAW';
+  ['turn','modes','hint','legend','help','pass','spinBtns'].forEach(id=>$(id).classList.add('hidden'));
+  later(()=>{
+    $('rtext').textContent=o===3?'DRAW':o===me?'YOU WIN':'YOU LOSE';
     $('rtext').classList.remove('small');
-    $('rbtns').classList.remove('show');
-    $('result').classList.remove('hidden');
-    if(o==='P')SND.win();else if(o==='C')SND.lose();else SND.ui();
-    setTimeout(()=>{$('rtext').classList.add('small');$('rbtns').classList.add('show')},1500);
-  },o==='D'?400:700);
+    const b=boardNow(),fc=faceCount(b),n=count(b);
+    $('rsub').textContent='面 '+fc[me]+' - '+fc[3-me]+'　石 '+n[me]+' - '+n[3-me];$('rbtns').classList.remove('show');$('result').classList.remove('hidden');
+    o===me?SND.win():o===3?SND.ui():SND.lose();
+    later(()=>{$('rtext').classList.add('small');$('rbtns').classList.add('show')},1500);
+  },700);
 }
-
-function assignSeats(){
-  humanFirst=Math.random()<0.5;
-  playerPool=POOL_MAX;cpuPool=POOL_MAX;syncCounts();markLeft=0;cpuMarkLeft=0;markWindow=false;cpuMarkWindow=false;placedThisTurn=false;markStock=[0,0,0];markUsed=[0,0,0];turnStart=[null,[],[]];markedThisTurn=false;rotLockTurn=false;
-}
-function beginPlay(){
-  $('deal').classList.add('hidden');$('deal').classList.remove('show');
-
-  if(humanFirst){
-    state='player';lastWho=2;mode=markLeft>0?'MARK':'ROTATE';
-    layoutCube();setUI();
-  }else{
-    state='cpu';lastWho=1;mode='MARK';
-    layoutCube();setUI();
-    if(playMode==='cpu')setTimeout(cpuTurn,700);
-  }
-}
-function showDealThenStart(){
-  state='busy';
-  assignSeats();
-  const oppLabel=oppTag();
-  const deal=$('deal'),name=$('dealName'),sub=$('dealSub');
-  deal.classList.remove('hidden');
-  void deal.offsetWidth;
-  deal.classList.add('show');
-  name.classList.remove('pop');
-  name.textContent='···';
-  sub.textContent='';
-  SND.ui();
-  let n=0;
-  const flick=setInterval(()=>{
-    name.textContent=n%2===0?'YOU':oppLabel;
-    n++;
-    if(n>8){
-      clearInterval(flick);
-      name.textContent=humanFirst?'YOU':oppLabel;
-      name.classList.add('pop');
-      sub.textContent=humanFirst?'YOU GO FIRST':(oppLabel+' GOES FIRST');
-      SND.ui();
-      setTimeout(beginPlay,1100);
-    }
-  },90);
-}
-function newGame(){
-  resetCubies();placeStones();hl=null;anim=null;round=1;mode='MARK';hoverSt=null;
-  rotatedThisTurn=false;clearTurnHist();
+function startGame(){
+  gen++;pending=[];
+  resetCubies();placePieces();anim=null;mode='MOVE';turn=1;ply=0;rotLeft=[0,ROT_MAX,ROT_MAX];lastRot=-1;
+  hp=[0,100,100];pow=[0,0,0];fx=[];banner=null;
+  history=[];netQueue=[];clearSel();lastMarks=new Set();winCell=null;hoverSt=null;camGoal=null;pendingGoal=null;camHold=0;
+  state='busy';prevBoard=null;turnBoard=boardNow();
+  /* 自分の陣地の面が正面になる向きで始める */
   userView=frontView();
-  const L=LEVELS[level]||LEVELS.EASY;
-  mistakesLeft=L.mistakesPerGame;
   $('result').classList.add('hidden');
-  $('turn').classList.remove('hidden');$('modes').classList.remove('hidden');$('hint').classList.remove('hidden');$('legend').classList.remove('hidden');
-  if($('mEnd'))$('mEnd').classList.add('hidden');
-  layoutCube();
-  showDealThenStart();
+  ['turn','modes','hint','legend','help'].forEach(id=>$(id).classList.remove('hidden'));
+  layoutCube();setUI();
+  $('dealName').textContent=me===1?myTag():oppTag();
+  $('dealSub').textContent=me===1?'YOU ARE BLACK':'YOU ARE WHITE';
+  const deal=$('deal');deal.classList.remove('hidden');void deal.offsetWidth;deal.classList.add('show');
+  SND.ui();
+  later(()=>{
+    deal.classList.add('hidden');deal.classList.remove('show');
+    if(turn===me){state='player';setUI()}
+    else{state='cpu';setUI();if(playMode==='cpu')cpuTurn();else pumpNet()}
+  },1400);
 }
 function toTitle(){
-  netDestroy();
+  gen++;netDestroy();
   playMode='cpu';
-  resetCubies();placeStones();hl=null;anim=null;state='title';
-  $('result').classList.add('hidden');
+  resetCubies();placePieces();anim=null;state='title';clearSel();lastMarks=new Set();winCell=null;netQueue=[];
+  $('result').classList.add('hidden');$('rules').classList.add('hidden');
   $('deal').classList.add('hidden');$('deal').classList.remove('show');
   setNetWait(false);
   $('game').classList.add('hidden');$('title').classList.remove('hidden');
-  $('localBox').classList.add('hidden');
-  $('nickInput').classList.add('hidden');
-  $('btnOnlineStart').classList.add('hidden');
+  ['localBox','nickInput','btnOnlineStart'].forEach(id=>$(id).classList.add('hidden'));
   $('titleStatus').textContent='';
   layoutCube();
 }
-
 /* ---------- rotate-by-drag: which slice, which way ---------- */
 function solveRot(h,d){
   const n=h.nw,nIdx=n.findIndex(v=>v!==0),pos=h.c.pos;
@@ -1727,9 +1395,14 @@ function solveRot(h,d){
   return {axis:u,layer:pos[u],dir:s};
 }
 
+
 /* ---------- pointer input ---------- */
 let down=null;
-const canAct=()=>state==='player'&&!anim;
+function tap(h){
+  if(!h||mode!=='MOVE'||pending.length)return;
+  const i=stickerMap().indexOf(h.st);
+  if(flips(boardNow(),i,me).length)perform({t:i});
+}
 cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId);
   if(state==='title'){down={mode:'orbit',lx:e.clientX,ly:e.clientY};return}
@@ -1738,16 +1411,22 @@ cv.addEventListener('pointerdown',e=>{
 cv.addEventListener('pointermove',e=>{
   if(!down){
     const h=hitTest(e.clientX,e.clientY);
-    hoverSt=(h&&((h.st.owner===2&&markLeft>0)||(h.st.owner===0&&mode==='PLACE'&&placeOK())))?h.st:null;
-    cv.style.cursor=!canAct()?'default':(h?(((mode==='MARK'&&markLeft>0)||(mode==='PLACE'&&placeOK()))?(hoverSt?'pointer':'default'):(mode==='ROTATE'&&rotLeft>0?'grab':'default')):'default');
+    hoverSt=(h&&myTurn()&&mode==='MOVE'&&flips(boardNow(),stickerMap().indexOf(h.st),me).length)?h.st:null;
+    cv.style.cursor=hoverSt?'pointer':(myTurn()&&mode==='ROTATE'&&h?'grab':'default');
     return;
   }
   if(!down.mode){
     const dx=e.clientX-down.x,dy=e.clientY-down.y;
     if(Math.hypot(dx,dy)<=10)return;
-    if(mode==='ROTATE'&&canAct()&&down.hit){
+    if(mode==='ROTATE'&&myTurn()&&down.hit){
       const r=solveRot(down.hit,[dx,dy]);
-      if(r){down.mode='rot';hoverSt=null;doPlayerRot(r);return}
+      if(r){
+        down.mode='rot';
+        const idx=ROTS.findIndex(q=>q.axis===r.axis&&q.layer===r.layer&&q.dir===r.dir);
+        if(pending.length<ROT_TURN&&rotLeft[me]>0)perform({r:idx});
+        else $('hint').textContent='この手番ではもう回せません';
+                return;
+      }
     }
     down.mode='orbit';down.lx=e.clientX;down.ly=e.clientY;hoverSt=null;return;
   }
@@ -1757,15 +1436,7 @@ cv.addEventListener('pointermove',e=>{
   }
 });
 cv.addEventListener('pointerup',e=>{
-  if(down&&!down.mode&&mode==='PLACE'&&canAct()){
-    const h=hitTest(e.clientX,e.clientY);
-    if(h&&h.st.owner===0)doPlayerPlace(h.st);
-    down=null;return;
-  }
-  if(down&&!down.mode&&mode==='MARK'&&markLeft>0&&canAct()){
-    const h=hitTest(e.clientX,e.clientY);
-    if(h&&h.st.owner===2)doPlayerMark(h.st);
-  }
+  if(down&&!down.mode&&myTurn())tap(hitTest(e.clientX,e.clientY));
   down=null;
 });
 cv.addEventListener('pointercancel',()=>{down=null});
@@ -1778,14 +1449,13 @@ function ensureAudio(){
 }
 function startCpu(lv){
   ensureAudio();SND.ui();
-  playMode='cpu';level=lv;netDestroy();
+  netDestroy();playMode='cpu';level=lv;me=Math.random()<0.5?1:2;
   $('title').classList.add('hidden');$('game').classList.remove('hidden');
-  newGame();
+  startGame();
 }
 $('lvEASY').onclick=()=>startCpu('EASY');
 $('lvNORMAL').onclick=()=>startCpu('NORMAL');
 $('lvHARD').onclick=()=>startCpu('HARD');
-
 $('btnLocal').onclick=()=>{
   $('nickInput').classList.remove('hidden');
   $('btnOnlineStart').classList.add('hidden');
@@ -1818,26 +1488,190 @@ $('btnOnline').onclick=()=>{
 };
 $('btnOnlineStart').onclick=()=>{ensureAudio();SND.ui();startOnline()};
 $('netCancel').onclick=()=>{netDestroy();setNetWait(false);$('titleStatus').textContent=''};
-$('mPlace').onclick=()=>{if(!placeOK())return;mode='PLACE';SND.ui();setUI()};
-$('mMark').onclick=()=>{if(state!=='player'||markLeft<=0)return;mode='MARK';SND.ui();setUI()};
-$('mRot').onclick=()=>{if(state!=='player'||rotLeft<=0)return;mode='ROTATE';SND.ui();setUI()};
-$('mEnd').onclick=()=>{if(state!=='player')return;SND.ui();endPlayerTurn()};
-$('undo').onclick=()=>doUndo();
+
+$('mMove').onclick=()=>{if(state!=='player')return;mode='MOVE';SND.ui();setUI()};
+$('mRot').onclick=()=>{if(state!=='player'||rotLeft[me]<=0)return;mode='ROTATE';clearSel();SND.ui();setUI()};
+$('pass').onclick=()=>{if(myTurn()&&!places(boardNow(),me).length)perform({pass:true})};
+$('confirm').onclick=confirmSpin;
+$('redo').onclick=redoSpin;
+$('stepBack').onclick=stepBack;
+$('help').onclick=()=>$('rules').classList.remove('hidden');
+$('helpClose').onclick=()=>$('rules').classList.add('hidden');
+$('undo').onclick=doUndo;
 $('back').onclick=()=>{SND.ui();toTitle()};
 $('back2').onclick=()=>{SND.ui();toTitle()};
-$('restart').onclick=()=>{
-  SND.ui();
-  if(playMode==='pvp')toTitle();
-  else newGame();
-};
+$('restart').onclick=()=>{SND.ui();if(playMode==='pvp')toTitle();else{me=3-me;startGame()}};
 $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'SOUND ON':'SOUND OFF';SND.ui()};
 addEventListener('keydown',e=>{
   if(state!=='player')return;
-  if((e.key==='p'||e.key==='P')&&placeOK()){mode='PLACE';SND.ui();setUI()}
-  if((e.key==='m'||e.key==='M')&&markLeft>0){mode='MARK';SND.ui();setUI()}
-  if((e.key==='r'||e.key==='R')&&rotLeft>0){mode='ROTATE';SND.ui();setUI()}
+  if(e.key==='m'||e.key==='M')$('mMove').onclick();
+  if(e.key==='r'||e.key==='R')$('mRot').onclick();
 });
 
+/* ===== ACTION: ゲージ / SPECIAL / 演出 ===== */
+const NEED=10;
+let hp=[0,100,100],pow=[0,0,0],fx=[],shake=0,banner=null,noiseBuf=null;
+/* 回転列の探索(ビームサーチ)。回し終えてから一度だけ裏返す */
+function planSpecial(b,side){
+  const diff=x=>{const n=count(x);return n[side]-n[3-side]};
+  const now=diff(b),behind=now<0,seen=new Set([b.join()]);
+  let front=[{b,rs:[]}],best={rs:null,d:now};
+  for(let depth=1;depth<=(behind?8:5);depth++){
+    const next=[];
+    for(const x of front)for(let r=0;r<ROTS.length;r++){
+      const nb=rotBoard(x.b,ROTS[r]),k=nb.join();
+      if(seen.has(k))continue;seen.add(k);
+      const d=diff(capture(nb,side));
+      next.push({b:nb,rs:x.rs.concat(r),d});
+    }
+    next.sort((p,q)=>q.d-p.d);
+    if(next[0]&&next[0].d>best.d)best=next[0];
+    if(behind&&best.d>0)break;
+    front=next.slice(0,30);
+  }
+  return best.rs;
+}
+/* 回転・SPECIALの重低音 */
+function boom(vol,dur,freq,delay){
+  play(dur>=.8?'big':'slam',delay||0,Math.min(1.2,vol*2.4),dur>=.8?1:.5+freq/250,dur>=.8?.7:.3);
+}
+function burst(st,at,big){fx.push({st,at,big,parts:null})}
+function drawFx(now){
+  fx=fx.filter(f=>now<f.at+650);
+  for(const f of fx){
+    if(now<f.at||!f.st.scr)continue;
+    if(!f.parts){
+      f.xy=f.st.scr;shake=Math.max(shake,f.big?16:8);
+      f.parts=Array.from({length:f.big?26:14},()=>{const a=Math.random()*7,v=.08+Math.random()*(f.big?.45:.25);return [Math.cos(a)*v,Math.sin(a)*v]});
+    }
+    const t=(now-f.at)/650,e=1-Math.pow(1-t,3),[x,y]=f.xy;
+    ctx.globalAlpha=1-t;
+    ctx.strokeStyle='#ffb300';ctx.lineWidth=7*(1-t)+1;ctx.beginPath();ctx.arc(x,y,e*S*(f.big?2.2:1.4),0,7);ctx.stroke();
+    ctx.lineWidth=3;ctx.strokeStyle=f.big?'#e5322d':'#111';ctx.beginPath();
+    for(const [vx,vy] of f.parts){const px=x+vx*e*450,py=y+vy*e*450+t*t*60;ctx.moveTo(px,py);ctx.lineTo(px-vx*40*(1-t),py-vy*40*(1-t))}
+    ctx.stroke();ctx.globalAlpha=1;
+  }
+  if(banner){
+    const t=(now-banner.at)/1100;
+    if(t>=1)banner=null;
+    else if(t>=0){
+      const x=W/2+(t<.2?Math.pow(1-t/.2,3)*W:t>.8?-Math.pow((t-.8)/.2,3)*W:0),y=H*.17;
+      ctx.fillStyle='#111';ctx.fillRect(0,y-34,W,68);
+      ctx.fillStyle='#ffb300';ctx.font='italic 900 '+Math.min(44,W*.11)+'px Helvetica,Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(banner.text,x,y);
+    }
+  }
+}
+/* 打撃音: 波形を事前に合成(非整数倍音の響き+衝突ノイズ+沈み込む低音)し、残響を通して鳴らす */
+let bus=null,wet=null,BUF=null;
+function render(dur,fn){
+  const sr=AC.sampleRate,n=Math.floor(sr*dur),buf=AC.createBuffer(1,n,sr),d=buf.getChannelData(0);
+  fn(d,sr,n);
+  let m=0;for(const v of d)m=Math.max(m,Math.abs(v));
+  for(let i=0;i<n;i++)d[i]*=.9/(m||1)*Math.min(1,(n-i)/(sr*.02));
+  return buf;
+}
+/* modes: [周波数, 強さ, 減衰秒] / click: 衝突ノイズ / sub: 低音の強さ / drive: 歪みによる厚み */
+function hit(dur,modes,click,sub,drive){
+  return render(dur,(d,sr,n)=>{
+    let lp=0,ph=0;
+    for(let i=0;i<n;i++){
+      const t=i/sr,w=Math.random()*2-1;lp+=(w-lp)*.35;
+      let v=(w-lp)*Math.exp(-t/.0025)*click+lp*Math.exp(-t/.018)*click*.7;
+      for(const [f,a,tau] of modes)v+=Math.sin(2*Math.PI*f*t)*a*Math.exp(-t/tau);
+      ph+=2*Math.PI*(48+110*Math.exp(-t/.03))/sr;
+      v+=Math.sin(ph)*sub*Math.exp(-t/(dur*.28));
+      d[i]=Math.tanh(v*drive)*Math.min(1,t/.0006);
+    }
+  });
+}
+function setup(){
+  if(bus)return;
+  const c=AC.createDynamicsCompressor();
+  c.threshold.value=-12;c.knee.value=8;c.ratio.value=5;c.attack.value=.006;c.release.value=.18;c.connect(AC.destination);
+  bus=AC.createGain();bus.connect(c);
+  const sr=AC.sampleRate,n=sr*1.6|0,ir=AC.createBuffer(2,n,sr);
+  for(let ch=0;ch<2;ch++){const d=ir.getChannelData(ch);let lp=0;for(let i=0;i<n;i++){lp+=(Math.random()*2-1-lp)*.4;d[i]=lp*Math.pow(1-i/n,3.5)}}
+  const cv2=AC.createConvolver();cv2.buffer=ir;wet=AC.createGain();wet.gain.value=.55;wet.connect(cv2);cv2.connect(c);
+  BUF={
+    slam:hit(.9,[[182,.7,.14],[417,.55,.07],[1130,.4,.03],[2270,.25,.018],[3890,.15,.01]],1.4,1.1,1.8),
+    flip:hit(.28,[[640,.6,.035],[1490,.5,.022],[2710,.3,.012],[4630,.15,.007]],1.1,.35,1.5),
+    big:hit(2,[[61,.8,.6],[97,.5,.4],[233,.35,.18],[587,.2,.08]],1.5,1.4,2.4),
+    air:render(.5,(d,sr,n)=>{let l=0,h=0;for(let i=0;i<n;i++){const q=i/n,k=.02+.3*q*q;l+=(Math.random()*2-1-l)*k;h+=(l-h)*k*.25;d[i]=(l-h)*Math.pow(q,2)}})
+  };
+}
+function play(name,delay,vol,rate,send){
+  if(!AC||!soundOn)return;
+  setup();
+  const t=AC.currentTime+Math.max(0,delay),src=AC.createBufferSource(),g=AC.createGain(),w=AC.createGain();
+  src.buffer=BUF[name];src.playbackRate.value=rate*(.97+Math.random()*.06);g.gain.value=vol;w.gain.value=send;
+  src.connect(g);g.connect(bus);g.connect(w);w.connect(wet);src.start(t);
+}
+function slam(delay){play('slam',delay,1,1,.35)}
+function snap(k,delay,big){
+  play('flip',delay,.75,1+Math.min(k,14)*.035,.3);
+  if(big&&k%3===0)play('slam',delay,.45,.8,.3);
+}
+function finisher(delay,big){
+  play('air',delay-.4,big?.8:.4,1,.5);
+  play(big?'big':'slam',delay+.06,big?1.2:.7,big?1:.72,.7);
+}
+/* 裏返しを波のように連鎖させる */
+function sweep(list,side,start,gap,big){
+  const map=stickerMap();
+  list.forEach((i,k)=>{
+    const st=map[i],at=start+k*gap;
+    st.v=DISC[side];st.mt=at;st.flip=true;lastMarks.add(st);burst(st,at+200,big);
+    snap(k,(at-performance.now())/1000+.2,big);
+  });
+  if(list.length>1)finisher((start-performance.now()+list.length*gap)/1000+.22,big);
+  return list.length*gap+500;
+}
+function special(rs,side){
+  pow[side]=0;state='busy';clearSel();hoverSt=null;lastMarks=new Set();setUI();
+  banner={text:'SPECIAL ×'+rs.length,at:performance.now()};
+  boom(.4,1,60);play('air',0,.9,.7,.6);
+  const g=gen;
+  const next=i=>{
+    if(g!==gen)return;
+    if(i>=rs.length){
+      const list=caught(boardNow(),side),t=performance.now();
+      if(list.length){banner={text:list.length+' BREAK!!',at:t};boom(.5,1.2,55)}
+      lastRot=-1;later(endTurn,sweep(list,side,t+150,55,true));setUI();return;
+    }
+    const r=ROTS[rs[i]];boom(.22,.2,90+i*12);
+    startRot(r.axis,r.layer,r.dir,()=>next(i+1),Math.max(170,340-i*30));
+  };
+  later(()=>next(0),600);
+}
+function useSpecial(){
+  if(!myTurn()||pow[me]<NEED)return;
+  const rs=planSpecial(boardNow(),me);
+  if(!rs){$('hint').textContent='今は回しても差が広がりません';return}
+  if(playMode==='pvp')netSend({type:'move',m:{rs}});
+  special(rs,me);
+}
+function damage(){
+  const n=count(boardNow());
+  if(n[1]===n[2])return 0;
+  const low=n[1]<n[2]?1:2,d=Math.ceil(22*Math.abs(n[1]-n[2])/(n[1]+n[2]+16));
+  hp[low]=Math.max(0,hp[low]-d);
+  tone(110,45,.25,'sawtooth',.07);if(low===me)shake=Math.max(shake,10);
+  return hp[low]?0:3-low;
+}
+const baseUI=setUI;
+setUI=function(){
+  baseUI();
+  const ready=pow[me]>=NEED,b=$('mRot');
+  b.disabled=!(state==='player'&&ready);
+  b.classList.toggle('ready',!b.disabled);
+  b.querySelector('.cost').textContent=Math.floor(Math.min(1,pow[me]/NEED)*100)+'%';
+  for(const [k,c] of [['p',me],['c',3-me]]){
+    $(k+'Hp').style.width=hp[c]+'%';$(k+'Hp').classList.toggle('low',hp[c]<=30);
+    $(k+'Pw').style.width=Math.min(100,pow[c]/NEED*100)+'%';
+  }
+  if(state==='player')$('hint').textContent=ready?'SPECIAL 発動可能！':'白い点をタップしてATTACK';
+};
+$('mRot').onclick=useSpecial;
 /* ---------- main loop ---------- */
 let prev=performance.now();
 function loop(now){
@@ -1846,7 +1680,9 @@ function loop(now){
   applyInertia(dt);
   followCam(dt);
   updateAnim(now);
-  draw(now);
+  ctx.save();ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
+  draw(now);drawFx(now);ctx.restore();
+  shake=shake<.5?0:shake*Math.exp(-dt/110);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
