@@ -922,13 +922,20 @@ function onlineTry(tries){
 }
 /* ---------- sound ---------- */
 let AC=null,soundOn=true;
+/* 効果音はこのタブを表示している間だけ鳴らす */
+const LIVE=new Set();
+function track(n){LIVE.add(n);n.onended=()=>LIVE.delete(n)}
+function muteHidden(){for(const n of LIVE){try{n.stop()}catch(e){}}LIVE.clear();if(AC&&AC.state==='running')AC.suspend()}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)muteHidden();else if(AC)AC.resume()});
+addEventListener('pagehide',muteHidden);
+addEventListener('pageshow',()=>{if(AC&&!document.hidden)AC.resume()});
 function tone(f1,f2,dur,type,vol,delay){
-  if(!AC||!soundOn||AC.state!=='running')return;
+  if(!AC||!soundOn||document.hidden||AC.state!=='running')return;
   const t=AC.currentTime+(delay||0),o=AC.createOscillator(),g=AC.createGain();
   o.type=type||'square';
   o.frequency.setValueAtTime(f1,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f2),t+dur);
   g.gain.setValueAtTime(vol||.06,t);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
-  o.connect(g);g.connect(AC.destination);o.start(t);o.stop(t+dur+.03);
+  o.connect(g);g.connect(AC.destination);track(o);o.start(t);o.stop(t+dur+.03);
 }
 const SND={
   move:()=>tone(520,240,.09,'triangle',.1),
@@ -1437,7 +1444,7 @@ cv.addEventListener('pointerleave',()=>{if(!down)hoverSt=null});
 /* ---------- buttons ---------- */
 function ensureAudio(){
   if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
-  if(AC&&AC.state==='suspended')AC.resume();
+  if(AC&&AC.state!=='running'&&!document.hidden)AC.resume();
   if(AC)setup();
 }
 function startCpu(lv){
@@ -1610,12 +1617,12 @@ function setup(){
   loadSfx();
 }
 function play(name,delay,vol,rate,send){
-  if(!AC||!soundOn||AC.state!=='running')return;
+  if(!AC||!soundOn||document.hidden||AC.state!=='running')return;
   setup();
   if(!BUF[name]){ready.then(()=>{if(BUF[name])play(name,delay,vol,rate,send)});return}
   const t=AC.currentTime+Math.max(0,delay),src=AC.createBufferSource(),g=AC.createGain(),w=AC.createGain();
   src.buffer=BUF[name];src.playbackRate.value=rate*(.97+Math.random()*.06);g.gain.value=vol;w.gain.value=send;
-  src.connect(g);g.connect(bus);g.connect(w);w.connect(wet);src.start(t);
+  src.connect(g);g.connect(bus);g.connect(w);w.connect(wet);track(src);src.start(t);
 }
 function slam(delay){play('slam',delay,1,1,.35)}
 function snap(k,delay,big){
