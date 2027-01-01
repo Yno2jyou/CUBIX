@@ -143,6 +143,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
 #legend .who.you::before,#legend .who.cpu::before{width:9px;height:9px;background:#111}
 #legend .who.white::before,#turn.white::before{background:#fff}
 #turn::before{border:1px solid #111;width:10px;height:10px}
+#legend .g{position:relative}#legend .g::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 33%,#f5f5f3 33% 35%,transparent 35% 66%,#f5f5f3 66% 68%,transparent 68%)}
 </style>
 </head>
 <body>
@@ -232,7 +233,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:
   <div style="max-width:420px;font-size:14px;line-height:1.9">
     <b>勝ち方</b><br>終了時に、盤全体の石が多いほうが勝ち。同数は引き分け。<br><br>
     <b>ATTACK</b><br>石を1個置き、相手の石をはさんで裏返す。<br><br>
-    <b>SPECIAL</b><br>裏返した枚数でパワーがたまり、<span id="rNeed">10</span>枚分で発動できる。立方体が自動で回り、はさんだ石を一網打尽にする。不利なら石数を逆転するまで回り(最大8回転)、有利・互角なら5回転以内で最大の差を狙う。<br><br>
+    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。小・中・大は<span id="rNeed">5・10・15</span>枚で発動できる（4×4の値）。立方体が回ったあと、はさんだ石を裏返す。<br>小: 回転1回まで・5枚まで<br>中: 回転2回まで・10枚まで<br>大: 回転5回まで・枚数無制限（劣勢のときだけ。そうでなければ中になる）<br>6×6と8×8は枚数が増える。使うとパワーは0に戻る。<br><br>
     <b>SHIFT</b><br>石を置ける場所がないときは、立方体が自動で回る（ふつうは1回、足りなければ2回）。<br><br>
     <b>終了</b><br>盤が埋まる、石が片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、石が多いほうが勝ち。<br><br>
     <button id="helpClose" class="btn sm">CLOSE</button>
@@ -716,7 +717,7 @@ function pumpNet(){
   const m=netQueue.shift().m;
   const st=engineState();
   if(Array.isArray(m.rs)){
-    if(m.rs.length&&m.rs.length<=8&&pow[turn]>=NEED&&m.rs.every(r=>ROTS[r]))special(m.rs,turn);
+    if(m.rs.length&&pow[turn]>=NEED&&m.rs.length<=TIERS[tierOf(boardNow(),turn,pow[turn])].rot&&m.rs.every(r=>ROTS[r]))special(m.rs,turn);
     return;
   }
   const ok=genMoves(st).find(x=>!x.rs&&x.t===m.t&&x.pass===m.pass);
@@ -1306,7 +1307,7 @@ function makeCpuWorker(){
 function cpuTurn(){
   if(state!=='cpu'||playMode!=='cpu')return;
   const st=engineState(),P=LEVELS[level],g=gen,w=getCpuWorker();
-  if(pow[turn]>=NEED){const rs=planSpecial(st.b,turn);if(rs){special(rs,turn);return}}
+  if(pow[turn]>=NEED){const rs=cpuSpecial(st.b,turn,pow[turn]);if(rs){special(rs,turn);return}}
   const act=m=>{if(g===gen&&state==='cpu'&&m)perform(m)};
   if(!w){later(()=>act(chooseMove(st,P,Math.random)),30);return}
   const id=g+':'+st.ply;
@@ -1455,9 +1456,9 @@ function startCpu(lv){
 }
 function applySize(n){
   if(n!==N){
-    setSize(n);DISC_MODEL=buildDisc();D=13*n/4;NEED=n*5/2;
+    setSize(n);DISC_MODEL=buildDisc();D=13*n/4;NEED=Math.round(n*5/4);
     resetCubies();placePieces();layoutCube();demoStart();
-    $('rNeed').textContent=NEED;$('rPly').textContent=PLY_MAX;
+    $('rNeed').textContent=NEED+'・'+NEED*2+'・'+NEED*3;$('rPly').textContent=PLY_MAX;
   }
   for(const k of [4,6,8])$('sz'+k).classList.toggle('on',k===n);
 }
@@ -1519,24 +1520,41 @@ addEventListener('keydown',e=>{
 });
 
 /* ===== ACTION: ゲージ / SPECIAL / 演出 ===== */
-let NEED=10;
+let NEED=5;
 let pow=[0,0,0],fx=[],shake=0,banner=null,noiseBuf=null;
 /* 回転列の探索(ビームサーチ)。回し終えてから一度だけ裏返す */
-function planSpecial(b,side){
+/* SPECIALは3段階: 小・中・大。大は劣勢のときだけ(そうでなければ中) */
+const TIERS=[null,{name:'小',rot:1,cap:5},{name:'中',rot:2,cap:10},{name:'大',rot:5,cap:Infinity}];
+const lvOf=p=>Math.min(3,Math.floor(p/NEED));
+const lead=(b,side)=>{const n=count(b);return n[side]-n[3-side]};
+const tierOf=(b,side,p)=>lvOf(p)===3&&lead(b,side)>=0?2:lvOf(p);
+const capOf=lv=>Math.ceil(TIERS[lv].cap*N/4);
+const strike=(b,side,lv)=>{const x=b.slice();for(const i of caught(b,side).slice(0,capOf(lv)))x[i]=DISC[side];return x};
+/* CPUの使いどころ: 劣勢なら逆転できるときか大まで待つ。優勢なら中から */
+function cpuSpecial(b,side,p){
+  const lv=tierOf(b,side,p);
+  if(!lv)return null;
+  const rs=planSpecial(b,side,lv);
+  if(!rs)return null;
+  if(lvOf(p)===3||!places(b,side).length)return rs;
+  if(lead(b,side)<0)return lead(strike(spin(b,rs),side,lv),side)>0?rs:null;
+  return lv>=2?rs:null;
+}
+function planSpecial(b,side,lv){
   const diff=x=>{const n=count(x);return n[side]-n[3-side]};
   const now=diff(b),behind=now<0,seen=new Set([b.join()]);
   let front=[{b,rs:[]}],best={rs:null,d:now};
-  for(let depth=1;depth<=(behind?(N>4?5:8):(N>4?3:5));depth++){
+  for(let depth=1;depth<=TIERS[lv].rot;depth++){
     const next=[];
     for(const x of front)for(let r=0;r<ROTS.length;r++){
       const nb=rotBoard(x.b,ROTS[r]),k=nb.join();
       if(seen.has(k))continue;seen.add(k);
-      const d=diff(capture(nb,side));
+      const d=diff(strike(nb,side,lv));
       next.push({b:nb,rs:x.rs.concat(r),d});
     }
     next.sort((p,q)=>q.d-p.d);
     if(next[0]&&next[0].d>best.d)best=next[0];
-    if(behind&&best.d>0)break;
+    if(lv===3&&behind&&best.d>0)break;
     front=next.slice(0,N>4?14:30);
   }
   return best.rs;
@@ -1719,14 +1737,15 @@ function tour(list,side,big,placed){
   return at+200;
 }
 function special(rs,side){
+  const lv=tierOf(boardNow(),side,pow[side]);
   pow[side]=0;state='busy';clearSel();hoverSt=null;lastMarks=new Set();setUI();
-  banner={text:'SPECIAL ×'+rs.length,at:performance.now()};
+  banner={text:'SPECIAL '+TIERS[lv].name+' ×'+rs.length,at:performance.now()};
   boom(.4,1,60);play('air',0,.9,.7,.6);
   const g=gen;
   const next=i=>{
     if(g!==gen)return;
     if(i>=rs.length){
-      const list=caught(boardNow(),side),t=performance.now();
+      const list=caught(boardNow(),side).slice(0,capOf(lv)),t=performance.now();
       if(list.length){banner={text:list.length+' BREAK!!',at:t};boom(.5,1.2,55)}
       lastRot=-1;later(endTurn,tour(list,side,true));setUI();return;
     }
@@ -1737,7 +1756,7 @@ function special(rs,side){
 }
 function useSpecial(){
   if(!myTurn()||pow[me]<NEED)return;
-  const rs=planSpecial(boardNow(),me);
+  const rs=planSpecial(boardNow(),me,tierOf(boardNow(),me,pow[me]));
   if(!rs){$('hint').textContent='今は回しても差が広がりません';return}
   if(playMode==='pvp')netSend({type:'move',m:{rs}});
   special(rs,me);
@@ -1748,11 +1767,11 @@ setUI=function(){
   const ready=pow[me]>=NEED,b=$('mRot');
   b.disabled=!(state==='player'&&ready);
   b.classList.toggle('ready',!b.disabled);
-  b.querySelector('.cost').textContent=Math.floor(Math.min(1,pow[me]/NEED)*100)+'%';
+  b.querySelector('.cost').textContent=ready?TIERS[tierOf(boardNow(),me,pow[me])].name:pow[me]+'/'+NEED;
   for(const [k,c] of [['p',me],['c',3-me]]){
-    $(k+'Pw').style.width=Math.min(100,pow[c]/NEED*100)+'%';
+    $(k+'Pw').style.width=Math.min(100,pow[c]/(NEED*3)*100)+'%';
   }
-  if(state==='player')$('hint').textContent=ready?'SPECIAL 発動可能！':'白い点をタップしてATTACK';
+  if(state==='player')$('hint').textContent=ready?'SPECIAL '+TIERS[tierOf(boardNow(),me,pow[me])].name+' 発動可能！':'白い点をタップしてATTACK';
 };
 $('mRot').onclick=()=>{SND.ui();useSpecial()};
 /* ===== トップ画面: HARD CPU同士の対戦(視点は回し続けるだけ) ===== */
@@ -1821,10 +1840,10 @@ function demoStart(){
   };
   const think=()=>{
     if(pw[side]>=NEED){
-      const rs=planSpecial(boardNow(),side);
+      const rs=cpuSpecial(boardNow(),side,pw[side]),lv=tierOf(boardNow(),side,pw[side]);
       if(rs){
         pw[side]=0;boom(.4,1,60);play('air',0,.9,.7,.6);
-        spinSeq(rs,0,()=>{const l=caught(boardNow(),side);if(l.length)boom(.5,1.2,55);last=-1;wait(end,l.length?flip(l,undefined,true):0)});
+        spinSeq(rs,0,()=>{const l=caught(boardNow(),side).slice(0,capOf(lv));if(l.length)boom(.5,1.2,55);last=-1;wait(end,l.length?flip(l,undefined,true):0)});
         return;
       }
     }
