@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="cubix-build" content="cubix-1798826125-288653">
+<meta name="cubix-build" content="cubix-1798826327-288769">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -252,12 +252,12 @@ body.playing #logo{display:none!important}
     <div id="legend">
       <div class="row">
         <span class="who you">YOU</span>
-        <span class="stat" id="pMarks">DISC 4</span>
+        <span class="stat" id="pMarks">STONE 4</span>
         <span class="g"><i class="pw" id="pPw"></i></span>
       </div>
       <div class="row">
         <span class="who cpu">CPU</span>
-        <span class="stat" id="cMarks">DISC 4</span>
+        <span class="stat" id="cMarks">STONE 4</span>
         <span class="g"><i class="pw" id="cPw"></i></span>
       </div>
     </div>
@@ -267,11 +267,11 @@ body.playing #logo{display:none!important}
 
 <div id="rules" class="hidden" style="position:fixed;inset:0;z-index:7;background:rgba(245,245,243,.97);overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;letter-spacing:.04em">
   <div style="max-width:420px;font-size:14px;line-height:1.9">
-    <b>勝ち方</b><br>終了時に、盤全体の石が多いほうが勝ち。同数は引き分け。<br><br>
-    <b>ATTACK</b><br>石を1個置き、相手の石をはさんで裏返す。<br><br>
-    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。小・中・大は<span id="rNeed">5・10・15</span>枚で発動できる（選んだ盤の値）。立方体が回ったあと、はさんだ石を裏返す。<br>小: 回転1回まで・5枚まで<br>中: 回転2回まで・15枚まで<br>大: 回転30回まで・枚数無制限。いちばん多く裏返せる回数だけ回し、それでも足りなければ追加で裏返して必ず逆転する（勝っているときは中になる）<br>使うとパワーは0に戻る。<br><br>
-    <b>SHIFT</b><br>石を置ける場所がないときは、立方体が自動で回る（ふつうは1回、足りなければ2回）。<br><br>
-    <b>終了</b><br>盤が埋まる、石が片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、石が多いほうが勝ち。<br><br>
+    <b>勝ち方</b><br>終了時に、盤全体のSTONEが多いほうが勝ち。同数は引き分け。<br><br>
+    <b>ATTACK</b><br>STONEを1個置き、相手のSTONEをはさんで裏返す。<br><br>
+    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。<b>SMALL・MEDIUM・LARGE</b>は<span id="rNeed">5・10・15</span>枚で発動できる（選んだ盤の値）。立方体が回ったあと、はさんだSTONEを裏返す。<br><b>SMALL</b>: 回転1回まで・5枚まで<br><b>MEDIUM</b>: 回転2回まで・15枚まで<br><b>LARGE</b>: 回転30回まで・枚数無制限。いちばん多く裏返せる回数だけ回し、それでも足りなければ追加で裏返して必ず逆転する（勝っているときはMEDIUMになる）<br>使うとパワーは0に戻る。<br><br>
+    <b>SHIFT</b><br>STONEを置ける場所がないときは、立方体が自動で回る（ふつうは1回、足りなければ2回）。<br><br>
+    <b>終了</b><br>盤が埋まる、STONEが片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、STONEが多いほうが勝ち。<br><br>
     <button id="helpClose" class="btn sm">CLOSE</button>
   </div>
 </div>
@@ -1444,7 +1444,7 @@ function setUI(){
   $('pass').classList.toggle('hidden',!stuck);
   $('hint').textContent=hint;
   const n=[0,0,0];b.forEach(v=>{if(v)n[sideOf(v)]++});
-  $('pMarks').textContent='DISC '+n[me];$('cMarks').textContent='DISC '+n[opp];
+  $('pMarks').textContent='STONE '+n[me];$('cMarks').textContent='STONE '+n[opp];
   $('roundTop').textContent='ROUND '+(Math.floor(ply/2)+1);
   $('undo').classList.toggle('hidden',playMode!=='cpu');
   $('undo').disabled=!(can&&history.length&&!pending.length);
@@ -1613,7 +1613,7 @@ function endGame(o){
     $('rtext').textContent=o===3?'DRAW':o===me?'YOU WIN':'YOU LOSE';
     $('rtext').classList.remove('small');
     const n=count(boardNow());
-    $('rsub').textContent='石 '+n[me]+' - '+n[3-me];$('rbtns').classList.remove('show');$('result').classList.remove('hidden');
+    $('rsub').textContent='STONE '+n[me]+' - '+n[3-me];$('rbtns').classList.remove('show');$('result').classList.remove('hidden');
     o===me?SND.win():o===3?SND.ui():SND.lose();
     later(()=>{$('rtext').classList.add('small');$('rbtns').classList.add('show')},1500);
   },700);
@@ -1820,7 +1820,7 @@ let NEED=5;
 let pow=[0,0,0],fx=[],shake=0,banner=null,noiseBuf=null;
 /* 回転列の探索(ビームサーチ)。回し終えてから一度だけ裏返す */
 /* SPECIALは3段階: 小・中・大。大は勝っていないときだけ(勝っていれば中)。大は必ず逆転する */
-const TIERS=[null,{name:'小',rot:1,cap:5},{name:'中',rot:2,cap:15},{name:'大',rot:30,cap:Infinity}];
+const TIERS=[null,{name:'SMALL',rot:1,cap:5},{name:'MEDIUM',rot:2,cap:15},{name:'LARGE',rot:30,cap:Infinity}];
 const lvOf=p=>Math.min(3,Math.floor(p/NEED));
 const lead=(b,side)=>{const n=count(b);return n[side]-n[3-side]};
 const tierOf=(b,side,p)=>lvOf(p)===3&&lead(b,side)>0?2:lvOf(p);
@@ -2096,7 +2096,7 @@ setUI=function(){
   for(const [k,c] of [['p',me],['c',3-me]]){
     $(k+'Pw').style.width=Math.min(100,pow[c]/(NEED*3)*100)+'%';
   }
-  if(state==='player')$('hint').textContent=ready?'SPECIAL '+TIERS[tierOf(boardNow(),me,pow[me])].name+' 発動可能！':'白い点をタップしてATTACK';
+  if(state==='player')$('hint').textContent=ready?'SPECIAL '+TIERS[tierOf(boardNow(),me,pow[me])].name+' READY':'TAP WHITE DOT TO ATTACK';
 };
 $('mRot').onclick=()=>{SND.ui();useSpecial()};
 /* ===== トップ画面: HARD CPU同士の対戦(視点は回し続けるだけ) ===== */
