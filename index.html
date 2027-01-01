@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32x32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="favicon-16x16.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#f5f5f3">
+<meta name="msapplication-TileColor" content="#f5f5f3">
+<meta name="msapplication-config" content="browserconfig.xml">
 <style>
 #rules.hidden{display:none!important}
 :root{--bg:#f5f5f3;--fg:#111;--mute:#8d8d89;--acc:#e5322d}
@@ -185,16 +193,18 @@ body.playing #logo{display:none!important}
       <button id="sz4" class="btn sm on">4×4</button>
       <button id="sz6" class="btn sm">6×6</button>
     </div>
-    <div class="sec">VS CPU</div>
-    <div class="row">
-      <button id="lvEASY" class="btn sm">easy</button>
-      <button id="lvNORMAL" class="btn sm">normal</button>
-      <button id="lvHARD" class="btn sm">hard</button>
+    <div id="cpuSec">
+      <div class="sec">VS CPU</div>
+      <div class="row">
+        <button id="lvEASY" class="btn sm">easy</button>
+        <button id="lvNORMAL" class="btn sm">normal</button>
+        <button id="lvHARD" class="btn sm">hard</button>
+      </div>
     </div>
-    <div class="sec">MULTI</div>
+    <div class="sec" id="multiSec">MULTI</div>
     <input id="nickInput" class="hidden" type="text" maxlength="8" placeholder="PLAYER NAME" autocomplete="off" spellcheck="false">
     <button id="btnOnlineStart" class="btn sm hidden">START MATCHING</button>
-    <div class="row">
+    <div class="row" id="multiRow">
       <button id="btnLocal" class="btn">LOCAL</button>
       <button id="btnOnline" class="btn">ONLINE</button>
     </div>
@@ -454,8 +464,8 @@ function startBoard(){
    PART 2 : CPU
    ===================================================== */
 const LEVELS={
-  EASY:  {depth:1,noise:60,ms:0},
-  NORMAL:{depth:2,noise:10,ms:2000},
+  EASY:  {depth:1,noise:280,ms:0},   // 浅い＋大きなノイズでミス多め
+  NORMAL:{depth:1,noise:120,ms:800}, // 深さ1・中程度ノイズ（以前はほぼ最適寄り）
   HARD:  {depth:4,noise:1,ms:2500}
 };
 const WIN=100000,ABORT={};
@@ -496,8 +506,10 @@ function comboSpins(st){
 }
 function chooseMove(st,P,rng){
   const ms=genMoves(st);
+  if(!ms.length)return {pass:true};
   if(P.depth>1&&st.rot[st.turn]>1)ms.push(...comboSpins(st));
-  for(const m of ms){m.nz=rng()*P.noise-(m.rs?8*m.rs.length:0);m.o=0}
+  // ノイズ: 中央付近に振って良い手・悪い手の両方にブレを出す
+  for(const m of ms){m.nz=(rng()-.35)*P.noise-(m.rs?8*m.rs.length:0);m.o=0}
   DL=P.ms?Date.now()+P.ms:Infinity;
   let best=ms[0];
   for(let d=1;d<=P.depth;d++){
@@ -511,6 +523,17 @@ function chooseMove(st,P,rng){
       }
       best=cur;
     }catch(e){if(e!==ABORT)throw e;break}
+  }
+  // EASY寄り: 上位候補からさらにランダムに選ぶ（ミスを増やす）
+  if(P.noise>=100&&ms.length>1){
+    ms.sort((a,b)=>b.o-a.o);
+    const top=Math.min(ms.length, P.noise>=200?4:3);
+    const pool=ms.slice(0,top);
+    // スコア差が小さいほど弱い手も選ばれやすい
+    const weights=pool.map((m,i)=>Math.max(0.15, 1-i*0.28+rng()*0.2));
+    let r=rng()*weights.reduce((a,b)=>a+b,0),pick=pool[0];
+    for(let i=0;i<pool.length;i++){r-=weights[i];if(r<=0){pick=pool[i];break}}
+    best=pick;
   }
   return best;
 }
@@ -1420,6 +1443,8 @@ function toTitle(){
   setNetWait(false);
   $('game').classList.add('hidden');$('title').classList.remove('hidden');document.body.classList.remove('playing');
   ['localBox','nickInput','btnOnlineStart'].forEach(id=>$(id).classList.add('hidden'));
+  $('cpuSec').classList.remove('hidden');
+  $('multiRow').classList.remove('hidden');
   $('titleStatus').textContent='';
   layoutCube();
   demoStart();
@@ -1520,13 +1545,19 @@ $('btnLocal').onclick=()=>{
   $('nickInput').classList.remove('hidden');
   $('btnOnlineStart').classList.add('hidden');
   ensureAudio();SND.ui();
+  $('cpuSec').classList.add('hidden');
+  $('multiRow').classList.add('hidden');
   $('localBox').classList.remove('hidden');
   $('titleStatus').textContent='ENTER A 6-LETTER CODE';
   $('roomInput').value='';$('roomInput').focus();
 };
 $('btnLocalCancel').onclick=()=>{
   SND.ui();
-  $('localBox').classList.add('hidden');$('titleStatus').textContent='';
+  $('localBox').classList.add('hidden');
+  $('cpuSec').classList.remove('hidden');
+  $('multiRow').classList.remove('hidden');
+  $('nickInput').classList.add('hidden');
+  $('titleStatus').textContent='';
 };
 $('btnHost').onclick=()=>{
   ensureAudio();SND.ui();
@@ -1543,6 +1574,8 @@ $('btnJoin').onclick=()=>{
 $('btnOnline').onclick=()=>{
   ensureAudio();SND.ui();
   $('localBox').classList.add('hidden');
+  $('cpuSec').classList.add('hidden');
+  $('multiRow').classList.add('hidden');
   $('nickInput').classList.remove('hidden');
   $('btnOnlineStart').classList.remove('hidden');
   $('titleStatus').textContent='プレイヤー名を入力して開始';
