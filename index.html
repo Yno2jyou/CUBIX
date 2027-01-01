@@ -1074,7 +1074,20 @@ function draw(now){
   }
   faces.sort((a,b)=>b.dist-a.dist);
   hits=[];
-  const map=stickerMap(),targetsSet=new Set(myTurn()&&mode==='MOVE'&&!pending.length?places(boardNow(),me).map(i=>map[i]):[]);
+  const map=stickerMap();
+  let targetsSet=new Set(), bestTargets=new Set();
+  if(myTurn()&&mode==='MOVE'&&!pending.length){
+    const b=boardNow(), legals=places(b,me);
+    targetsSet=new Set(legals.map(i=>map[i]));
+    if(legals.length){
+      let maxF=0;
+      const scores=legals.map(s=>{const f=flips(b,s,me).length; if(f>maxF)maxF=f; return f});
+      const n=count(b);
+      if(n[me]<n[3-me]){  // 劣勢のプレイヤーのみ（CPUは state!==player なので対象外）
+        for(let i=0;i<legals.length;i++) if(scores[i]===maxF) bestTargets.add(map[legals[i]]);
+      }
+    }
+  }
   const sizeOf=st=>st.mt<0||st.flip?1:.7+.3*easeBack(clamp((now-st.mt)/300,0,1));
   const flipOf=st=>st.flip?ease(clamp((now-st.mt)/450,0,1)):1;
   behind.sort((a,b)=>b.d-a.d);
@@ -1092,7 +1105,19 @@ function draw(now){
     else if(st===hoverSt)poly(sp,null,'#1769c2',2);
     if(targetsSet.has(st)){
       if(st.v)poly(sp,null,ACC,4);
-      else{const p=proj(f.fc);ctx.fillStyle='rgba(255,255,255,.8)';ctx.beginPath();ctx.arc(p[0],p[1],p[2]*.11,0,7);ctx.fill()}
+      else{
+        const p=proj(f.fc);
+        if(bestTargets.has(st)){
+          // 劣勢時の最大取りマス: 黄色く光らせる
+          ctx.fillStyle='rgba(255,210,40,.35)';
+          ctx.beginPath();ctx.arc(p[0],p[1],p[2]*.22,0,7);ctx.fill();
+          ctx.fillStyle='rgba(255,200,0,.95)';
+          ctx.beginPath();ctx.arc(p[0],p[1],p[2]*.13,0,7);ctx.fill();
+        }else{
+          ctx.fillStyle='rgba(255,255,255,.8)';
+          ctx.beginPath();ctx.arc(p[0],p[1],p[2]*.11,0,7);ctx.fill();
+        }
+      }
     }
     const h={poly:sp,c:f.c,st,nw:rnd(f.nw)};st.scr=proj(f.fc).slice(0,2);
     hits.push(h);
