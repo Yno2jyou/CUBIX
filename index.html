@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="cubix-build" content="cubix-1798826327-288769">
+<meta name="cubix-build" content="cubix-1798827737-289592">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -1896,9 +1896,29 @@ function drawFx(now){
     const t=(now-banner.at)/1100;
     if(t>=1)banner=null;
     else if(t>=0){
-      const x=W/2+(t<.2?Math.pow(1-t/.2,3)*W:t>.8?-Math.pow((t-.8)/.2,3)*W:0),y=H*.17;
-      ctx.fillStyle='#111';ctx.fillRect(0,y-34,W,68);
-      ctx.fillStyle='#ffb300';ctx.font='italic 900 '+Math.min(44,W*.11)+'px Helvetica,Arial';ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(banner.text,x,y);
+      // モバイルで長文(SPECIAL MEDIUM ×2等)やノッチ/上UIに見切れないよう、字号を幅に合わせて縮小
+      const text=String(banner.text||'');
+      const maxW=W*0.9;
+      let fs=Math.min(40, Math.max(16, W*0.095));
+      ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.font='italic 900 '+fs+'px Helvetica,Arial,sans-serif';
+      while(fs>14 && ctx.measureText(text).width>maxW){
+        fs-=1;
+        ctx.font='italic 900 '+fs+'px Helvetica,Arial,sans-serif';
+      }
+      const barH=Math.max(44, fs+24);
+      // 上の BACK / ROUND と safe-area を避ける
+      const safeTop=(typeof window!=='undefined' && window.visualViewport)?Math.max(0, window.visualViewport.offsetTop):0;
+      const minY=safeTop+Math.max(52, barH*0.55+8);
+      const y=Math.max(minY, Math.min(H*0.2, safeTop+H*0.16));
+      // スライドは画面内にクランプ（端で文字が完全に消えない）
+      let slide=t<.18?Math.pow(1-t/.18,3)*W*0.55:t>.82?-Math.pow((t-.82)/.18,3)*W*0.55:0;
+      const tw=ctx.measureText(text).width;
+      const x=Math.max(tw*0.5+8, Math.min(W-tw*0.5-8, W/2+slide));
+      ctx.fillStyle='#111';
+      ctx.fillRect(0, y-barH/2, W, barH);
+      ctx.fillStyle='#ffb300';
+      ctx.fillText(text, x, y);
     }
   }
 }
