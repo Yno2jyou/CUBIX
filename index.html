@@ -229,7 +229,7 @@ body.playing #logo{display:none!important}
 
 <div id="game" class="hidden">
   <div id="bar">
-    <button id="back" class="btn sm">BACK</button>
+    <button id="back" class="btn sm">STOP</button>
     <div class="r">
       <button id="undo" class="btn sm" disabled aria-label="undo"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:block"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><polyline points="3 3 3 9 9 9"/></svg></button>
       <button id="snd" class="btn sm">SOUND ON</button>
@@ -780,6 +780,7 @@ function myName(){return (document.getElementById('nickInput').value||'').trim()
 function myTag(){return playMode==='pvp'?(myName()||(isHost?'PLAYER 1':'PLAYER 2')):'YOU'}
 function oppTag(){return playMode==='pvp'?(oppName||(isHost?'PLAYER 2':'PLAYER 1')):'CPU'}
 function netSend(msg){
+  if(msg.type==='move')msg.left=clk.total[me];
   if(conn&&conn.open){try{conn.send(msg)}catch(e){console.warn('send',e);return false}}
   return false;
 }
@@ -853,7 +854,9 @@ function onNetData(msg){
     if(!isHost&&!netStarted) setNetWait(true,'HOST READY — STARTING…',roomCode);
     return;
   }
-  if(msg.type==='move'){netQueue.push(msg);pumpNet()}
+  if(msg.type==='resign'){if(state!=='title'&&state!=='over'){quitBoard();endGame(me)}return}
+  if(msg.type==='timeup'){if(state!=='title'&&state!=='over')endGame(me);return}
+  if(msg.type==='move'){if(typeof msg.left==='number')clk.total[3-me]=msg.left;netQueue.push(msg);pumpNet()}
 }
 let netQueue=[];
 function pumpNet(){
@@ -1366,12 +1369,14 @@ function drawPiece(v,fc,nw,scale,flip){
 let idleT0=0,idleK=0,idleLast=0;
 const THINK_MIN=1300;   // 一瞬で読み終えても、この時間は思考中の動きを見せる
 function idleNow(now){
-  const on=state==='cpu'&&playMode==='cpu'&&!anim&&viewLock<0;
+  const on=state==='cpu'&&!anim&&viewLock<0;
   const dt=Math.min(50,now-idleLast);idleLast=now;
   if(on&&!idleK)idleT0=now;
   idleK=on?Math.min(1,idleK+dt/260):Math.max(0,idleK-dt/160);
   if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)idleK=0;
-  const t=(now-idleT0)/1000,k=idleK,kind=level;
+  const t=(now-idleT0)/1000,k=idleK;
+  /* CPU戦は難易度、対人戦は盤の大きさで選ぶ: 2=迷い手 4=仮想読み 6=分解思考 */
+  const kind=playMode==='pvp'?(N===2?'EASY':N===4?'NORMAL':'HARD'):level;
 
   const I={k,cube:null,flip:null};
   if(!k)return I;
@@ -1665,6 +1670,33 @@ function beginTurn(){
     if(playMode==='cpu')later(cpuTurn,450);else pumpNet();
   }
 }
+/* ---------- 対人戦の時間制限: 1手30秒・持ち時間15分 ---------- */
+const TURN_MS=30000,TOTAL_MS=15*60000;
+const clk={game:-1,key:'',turn:TURN_MS,total:[0,TOTAL_MS,TOTAL_MS],at:Date.now()};
+const clockEl=document.createElement('div');
+clockEl.style.cssText='font-size:12px;font-weight:800;letter-spacing:.08em;text-align:center;font-variant-numeric:tabular-nums;margin-top:4px';
+$('turn').insertAdjacentElement('afterend',clockEl);
+const mmss=ms=>{const t=Math.ceil(Math.max(0,ms)/1000);return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+setInterval(()=>{
+  const now=Date.now(),dt=now-clk.at;clk.at=now;
+  const live=playMode==='pvp'&&state!=='title'&&state!=='over';
+  clockEl.style.display=live?'':'none';
+  if(!live)return;
+  if(clk.game!==gen){clk.game=gen;clk.total=[0,TOTAL_MS,TOTAL_MS];clk.key=''}
+  if(clk.key!==gen+':'+ply){clk.key=gen+':'+ply;clk.turn=TURN_MS}
+  if(state==='player'||state==='cpu'){clk.turn-=dt;clk.total[turn]-=dt}
+  clockEl.textContent='この手 '+mmss(clk.turn)+'　持ち時間 '+mmss(clk.total[turn]);
+  clockEl.style.color=clk.turn<=10000?'#e5322d':'';
+  if(turn!==me||state!=='player')return;   // 時間切れの判定は手番の本人の端末が行う
+  if(clk.total[me]<=0){
+    netSend({type:'timeup'});banner={text:'TIME UP',at:performance.now()};endGame(3-me);
+  }else if(clk.turn<=0){
+    banner={text:'TIME UP',at:performance.now()};
+    if(pending.length){redoSpin();return}   // 確定前の回転は戻し、次の周期で打つ
+    const ms=genMoves(engineState()).filter(m=>!m.rs);
+    if(ms.length)perform(ms[Math.random()*ms.length|0]);
+  }
+},200);
 /* CPUの思考は別スレッド(Web Worker)で行い、描画を止めない */
 let cpuWorker=null,cpuWorkerTried=false;
 function getCpuWorker(){
@@ -1814,40 +1846,45 @@ function startGame(){
         deal.animate([0,-12,9,-5,0].map(x=>({translate:`${x}px ${-x/2}px`})),{duration:150});
       },i*230));
       later(()=>{
-        /* 中心と二重の輪を少し乱して、不揃いな破片に分ける */
-        const N=9,j=()=>Math.random()-.5;
-        const ring=(r,turn)=>Array.from({length:N},(_,i)=>{const a=(i+turn+j()*.5)/N*6.2832,d=r*(1+j()*.45);return [cx+Math.cos(a)*d,cy+Math.sin(a)*d]});
-        const c=[cx+j()*30,cy+j()*30],A=ring(Math.min(W,H)*.22,0),B=ring(Math.min(W,H)*.55,.5),C=ring(L,.25);
-        const shards=[];
-        for(let i=0;i<N;i++){const k=(i+1)%N;
-          shards.push([c,A[i],A[k]],[A[i],B[i],A[k]],[A[k],B[i],B[k]],[B[i],C[i],B[k]],[B[k],C[i],C[k]]);}
-        document.querySelectorAll('.slash').forEach(x=>x.remove());
-        for(const pts of shards){
-          const mx=pts.reduce((m,p)=>m+p[0],0)/3,my=pts.reduce((m,p)=>m+p[1],0)/3;
-          const box=document.createElement('div');box.className='cutpiece';
-          box.style.cssText=`position:fixed;inset:0;z-index:6;pointer-events:none;transform-origin:${mx}px ${my}px;filter:drop-shadow(0 0 .7px #111)`;
-          const p=deal.cloneNode(true);
-          p.removeAttribute('id');p.querySelectorAll('[id]').forEach(x=>x.removeAttribute('id'));
-          p.className='dealcut';p.style.background='#f5f5f3';p.style.translate='none';
-          p.style.clipPath=`polygon(${pts.map(q=>q[0]+'px '+q[1]+'px').join()})`;
-          box.appendChild(p);document.body.appendChild(box);
-          /* 浮かせない: 割れた瞬間から重力で真下へ加速して落ちる(横と回転はわずか) */
-          const side=(mx-cx)/W*40+j()*24,spin=j()*45,delay=Math.max(0,(H-my)/H)*60+Math.random()*40;
-          box.animate([
-            {transform:'translate(0px,0px) rotate(0deg)'},
-            {transform:`translate(${side}px,${H*1.25}px) rotate(${spin}deg)`}
-          ],{duration:620+Math.random()*180,delay,easing:'cubic-bezier(.45,0,.9,.55)',fill:'forwards'});
+        /* 斬り口の交点から、ぎざぎざのひびが走る */
+        const NS='http://www.w3.org/2000/svg',svg=document.createElementNS(NS,'svg'),r=()=>Math.random()-.5;
+        svg.setAttribute('class','cutpiece');svg.setAttribute('width',W);svg.setAttribute('height',H);
+        svg.style.cssText='position:fixed;left:0;top:0;z-index:7;pointer-events:none';
+        const line=(x,y,a,len,wd,delay)=>{
+          let d=`M${x} ${y}`;const pts=[[x,y]];
+          for(let k=0;k<6;k++){a+=r()*.7;x+=Math.cos(a)*len/6;y+=Math.sin(a)*len/6;d+=`L${x} ${y}`;pts.push([x,y])}
+          const p=document.createElementNS(NS,'path');
+          p.setAttribute('d',d);p.setAttribute('fill','none');p.setAttribute('stroke','#111');p.setAttribute('stroke-width',wd);
+          p.setAttribute('pathLength','1');p.setAttribute('stroke-dasharray','1 1');
+          svg.appendChild(p);
+          p.animate([{strokeDashoffset:1},{strokeDashoffset:0}],{duration:170,delay,fill:'both',easing:'ease-out'});
+          return pts;
+        };
+        const R=Math.hypot(W,H)*.6;
+        for(let i=0;i<11;i++){
+          const a=i/11*6.2832+r()*.4,pts=line(cx,cy,a,R*(.75+Math.random()*.4),2.6,0);
+          for(const k of [2,3])line(pts[k][0],pts[k][1],a+(k%2?1:-1)*(.6+Math.random()*.5),R*.22,1.2,70+k*15);
         }
-        deal.classList.add('hidden');deal.classList.remove('show');
-        /* ぱりん: 高い音の粒を散らす */
+        document.body.appendChild(svg);
         boom(.35,.25,90);
-        for(let i=0;i<14;i++){const f=2200+Math.random()*4200;tone(f,f*.85,.05+Math.random()*.12,'triangle',.05,.12+Math.random()*.22)}
+        for(let i=0;i<14;i++){const f=2200+Math.random()*4200;tone(f,f*.85,.05+Math.random()*.12,'triangle',.05,Math.random()*.2)}
       },700);
+      /* 暗転して、暗闇が明けると盤面 */
+      later(()=>{
+        const k=document.createElement('div');k.className='cutpiece';
+        k.style.cssText='position:fixed;inset:0;z-index:9;pointer-events:none;background:#000';
+        document.body.appendChild(k);
+        k.animate([{opacity:0},{opacity:1,offset:.22},{opacity:1,offset:.55},{opacity:0}],{duration:1100,fill:'forwards'});
+      },1150);
+      later(()=>{   // 真っ暗な間に抽選画面を片付ける
+        deal.classList.add('hidden');deal.classList.remove('show');
+        document.querySelectorAll('.slash,svg.cutpiece').forEach(x=>x.remove());
+      },1500);
       later(()=>{
         document.querySelectorAll('.cutpiece').forEach(x=>x.remove());
         if(turn===me){state='player';setUI()}
         else{state='cpu';setUI();if(playMode==='cpu')cpuTurn();else pumpNet()}
-      },1650);
+      },2300);
       return;
     }
     requestAnimationFrame(step);
@@ -2023,7 +2060,27 @@ $('stepBack').onclick=stepBack;
 $('help').onclick=()=>{SND.ui();$('rules').classList.remove('hidden')};
 $('helpClose').onclick=()=>{SND.ui();$('rules').classList.add('hidden')};
 $('undo').onclick=doUndo;
-$('back').onclick=()=>{SND.ui();toTitle()};
+/* STOP: 終了か続行かを確認。対人戦で終了すると負け */
+function quitBoard(){   // 途中終了の決着(抽選や演出の途中でも止める)
+  gen++;pending=[];netQueue=[];
+  $('deal').classList.add('hidden');$('deal').classList.remove('show');
+  document.querySelectorAll('.cutpiece').forEach(x=>x.remove());
+}
+const ask=document.createElement('div');
+ask.style.cssText='position:fixed;inset:0;z-index:12;display:none;align-items:center;justify-content:center;flex-direction:column;gap:16px;padding:24px;background:rgba(245,245,243,.96);text-align:center;font-weight:800';
+ask.innerHTML='<div style="font-size:20px;letter-spacing:.06em">対局を終了しますか？</div><div id="askWarn" style="color:#e5322d;font-size:14px">終了すると、あなたの負けになります。</div><button class="btn" id="askGo">続行する</button><button class="btn" id="askStop">終了する</button>';
+document.body.appendChild(ask);
+$('back').onclick=()=>{
+  SND.ui();
+  if(state==='over'){toTitle();return}
+  $('askWarn').style.display=playMode==='pvp'?'':'none';ask.style.display='flex';
+};
+$('askGo').onclick=()=>{SND.ui();ask.style.display='none'};
+$('askStop').onclick=()=>{
+  SND.ui();ask.style.display='none';
+  if(playMode==='pvp'&&conn&&conn.open&&state!=='over'){netSend({type:'resign'});quitBoard();endGame(3-me)}
+  else toTitle();
+};
 $('back2').onclick=()=>{SND.ui();toTitle()};
 $('restart').onclick=()=>{SND.ui();if(playMode==='pvp')toTitle();else{me=3-me;startGame()}};
 $('snd').onclick=()=>{soundOn=!soundOn;$('snd').textContent=soundOn?'SOUND ON':'SOUND OFF';SND.ui()};
