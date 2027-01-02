@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="cubix-build" content="cubix-1798827737-289592">
+<meta name="cubix-build" content="cubix-1798848582-289882">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -176,7 +176,7 @@ body.playing #logo{display:none!important}
 #legend .who.you::before,#legend .who.cpu::before{width:9px;height:9px;background:#111}
 #legend .who.white::before,#turn.white::before{background:#fff}
 #turn::before{border:1px solid #111;width:10px;height:10px}
-#legend .g{position:relative}#legend .g::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 33%,#f5f5f3 33% 35%,transparent 35% 66%,#f5f5f3 66% 68%,transparent 68%)}
+#legend .g{position:relative}#legend .g::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 33%,#111 33% 35%,transparent 35% 66%,#111 66% 68%,transparent 68%);pointer-events:none}
 </style>
 </head>
 <body>
@@ -269,7 +269,7 @@ body.playing #logo{display:none!important}
   <div style="max-width:420px;font-size:14px;line-height:1.9">
     <b>勝ち方</b><br>終了時に、盤全体のSTONEが多いほうが勝ち。同数は引き分け。<br><br>
     <b>ATTACK</b><br>STONEを1個置き、相手のSTONEをはさんで裏返す。<br><br>
-    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。<b>SMALL・MEDIUM・LARGE</b>は<span id="rNeed">5・10・15</span>枚で発動できる（選んだ盤の値）。立方体が回ったあと、はさんだSTONEを裏返す。<br><b>SMALL</b>: 回転1回まで・5枚まで<br><b>MEDIUM</b>: 回転2回まで・15枚まで<br><b>LARGE</b>: 回転30回まで・枚数無制限。いちばん多く裏返せる回数だけ回し、それでも足りなければ追加で裏返して必ず逆転する（勝っているときはMEDIUMになる）<br>使うとパワーは0に戻る。<br><br>
+    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。<b>SMALL・MEDIUM・LARGE</b>は<span id="rNeed">5・10・15</span>枚で発動できる（選んだ盤の値）。必ず立方体を回し、そのあとではさんだSTONEを裏返す。<br><b>SMALL</b>: 回転1回まで・5枚まで<br><b>MEDIUM</b>: 回転2回まで・15枚まで<br><b>LARGE</b>: 回転30回まで・枚数無制限。いちばん多く裏返せる回数だけ回し、それでも足りなければ追加で裏返して必ず逆転する（勝っているときはMEDIUMになる）<br>使うとパワーは0に戻る。<br><br>
     <b>SHIFT</b><br>STONEを置ける場所がないときは、立方体が自動で回る（ふつうは1回、足りなければ2回）。<br><br>
     <b>終了</b><br>盤が埋まる、STONEが片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、STONEが多いほうが勝ち。<br><br>
     <button id="helpClose" class="btn sm">CLOSE</button>
@@ -1853,24 +1853,31 @@ function cpuSpecial(b,side,p){
   if(lead(b,side)<0)return lead(strike(spin(b,rs),side,lv),side)>0?rs:null;
   return lv>=2?rs:null;
 }
-/* 上限回数の中で、いちばん多く裏返せる回し方を探す(同じ枚数なら少ない回数) */
+/* 必ず1回以上回し、上限回数の中でいちばん多く裏返せる回し方を探す(同数なら少ない回数) */
 function planSpecial(b,side,lv){
   const {rot,cap}=TIERS[lv],goal=Math.min(cap,count(b)[3-side]);
   const got=x=>Math.min(cap,caught(x,side).length);
   const seen=new Set([b.join()]),width=N>4?16:N>2?30:60,end=Date.now()+1500;
-  let front=[{b,rs:[]}],best={rs:[],n:got(b)};
-  for(let depth=1;depth<=rot&&best.n<goal&&front.length&&Date.now()<end;depth++){
+  // 回転0は候補にしない（今の向きで取れても、必ず回してから裏返す）
+  let front=[{b,rs:[]}],best={rs:null,n:-1};
+  const maxDepth=Math.max(1,rot|0);
+  for(let depth=1;depth<=maxDepth&&front.length&&Date.now()<end;depth++){
+    if(best.rs&&best.n>=goal)break;
     const next=[];
     for(const x of front)for(let r=0;r<ROTS.length;r++){
       const nb=rotBoard(x.b,ROTS[r]),k=nb.join();
       if(seen.has(k))continue;seen.add(k);
-      next.push({b:nb,rs:x.rs.concat(r),n:got(nb),t:Math.random()});
+      const n=got(nb);
+      const cand={b:nb,rs:x.rs.concat(r),n,t:Math.random()};
+      next.push(cand);
+      if(!best.rs||n>best.n||(n===best.n&&cand.rs.length<best.rs.length))best=cand;
     }
-    next.sort((p,q)=>q.n-p.n||p.t-q.t);
-    if(next[0]&&next[0].n>best.n)best=next[0];
+    next.sort((p,q)=>q.n-p.n||p.rs.length-q.rs.length||p.t-q.t);
     front=next.slice(0,width);
   }
-  return best.n>0||lv===3?best.rs:null;
+  if(best.rs&&best.rs.length)return best.rs;
+  // 探索不能時のフォールバック: それでも1回は回す
+  return ROTS.length?[0]:null;
 }
 /* 回転・SPECIALの重低音 */
 function boom(vol,dur,freq,delay){
