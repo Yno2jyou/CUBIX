@@ -474,9 +474,9 @@ function startBoard(){
    PART 2 : CPU
    ===================================================== */
 const LEVELS={
-  EASY:  {depth:1,noise:280,ms:0},   // 浅い＋大きなノイズでミス多め
-  NORMAL:{depth:2,noise:90,ms:1000}, // 深さ2（相手の返しを読む）・中程度ノイズ
-  HARD:  {depth:3,noise:32,ms:2000}  // ほんの少し弱く（深さ3・軽いノイズ）
+  EASY:  {depth:2,noise:90,ms:1000},  // 旧NORMAL相当
+  NORMAL:{depth:3,noise:32,ms:2000},  // 旧HARD相当
+  HARD:  {depth:4,noise:4,ms:3500}    // 深さ4・ぶれほぼなし
 };
 const WIN=100000,ABORT={};
 let DL=Infinity,NODES=0;
@@ -2364,7 +2364,7 @@ function demoStart(){
     if(!demoWorker){wait(local,100);return}
     demoWorker.onerror=()=>{demoWorker=null;local()};
     demoWorker.onmessage=e=>{if(e.data.id===key)wait(()=>act(e.data.m),150)};
-    demoWorker.postMessage({id:key,st,P:LEVELS.HARD,n:N});
+    demoWorker.postMessage({id:key,st,P:LEVELS.NORMAL,n:N});
   };
   reset();wait(think,600);
 }
