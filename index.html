@@ -475,7 +475,7 @@ function startBoard(){
    ===================================================== */
 const LEVELS={
   EASY:  {depth:1,noise:280,ms:0},   // 浅い＋大きなノイズでミス多め
-  NORMAL:{depth:1,noise:120,ms:800}, // 深さ1・中程度ノイズ（以前はほぼ最適寄り）
+  NORMAL:{depth:2,noise:90,ms:1000}, // 深さ2（相手の返しを読む）・中程度ノイズ
   HARD:  {depth:3,noise:32,ms:2000}  // ほんの少し弱く（深さ3・軽いノイズ）
 };
 const WIN=100000,ABORT={};
