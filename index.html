@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="cubix-build" content="cubix-1798848582-289882">
+<meta name="cubix-build" content="cubix-1798849101-290109">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -266,12 +266,21 @@ body.playing #logo{display:none!important}
 </div>
 
 <div id="rules" class="hidden" style="position:fixed;inset:0;z-index:7;background:rgba(245,245,243,.97);overflow:auto;display:flex;align-items:center;justify-content:center;padding:24px;letter-spacing:.04em">
-  <div style="max-width:420px;font-size:14px;line-height:1.9">
-    <b>勝ち方</b><br>終了時に、盤全体のSTONEが多いほうが勝ち。同数は引き分け。<br><br>
-    <b>ATTACK</b><br>STONEを1個置き、相手のSTONEをはさんで裏返す。<br><br>
-    <b>SPECIAL</b><br>裏返した枚数でパワーがたまる。<b>SMALL・MEDIUM・LARGE</b>は<span id="rNeed">5・10・15</span>枚で発動できる（選んだ盤の値）。必ず立方体を回し、そのあとではさんだSTONEを裏返す。<br><b>SMALL</b>: 回転1回まで・5枚まで<br><b>MEDIUM</b>: 回転2回まで・15枚まで<br><b>LARGE</b>: 回転30回まで・枚数無制限。いちばん多く裏返せる回数だけ回し、それでも足りなければ追加で裏返して必ず逆転する（勝っているときはMEDIUMになる）<br>使うとパワーは0に戻る。<br><br>
-    <b>SHIFT</b><br>STONEを置ける場所がないときは、立方体が自動で回る（ふつうは1回、足りなければ2回）。<br><br>
-    <b>終了</b><br>盤が埋まる、STONEが片方だけになる、2回続けてパス、合計<span id="rPly">200</span>手で終了。盤で終わった場合は、STONEが多いほうが勝ち。<br><br>
+  <div style="max-width:420px;font-size:14px;line-height:1.85">
+    <b>勝ち方</b><br>対局終了時、盤上のSTONEが多いほうが勝ち。同じ枚数なら引き分け。<br><br>
+    <b>ATTACK</b><br>空いているマスにSTONEを1つ置く。縦・横・斜めにはさんだ相手のSTONEをすべて裏返す（オセロと同じ）。置ける場所がないときはパスかSHIFT。<br><br>
+    <b>SPECIAL</b><br>ATTACKで裏返した枚数ぶんパワーが貯まる。<span id="rNeed">5・10・15</span>枚分で SMALL / MEDIUM / LARGE を発動できる（値は盤の大きさで変わる）。発動するとパワーは0に戻る。<br>
+    発動時は必ず立方体を回転させ、そのあとに「はさんでいる」相手のSTONEを裏返す。回転は、上限の中でいちばん多く裏返せる手順が選ばれる。<br>
+    ・<b>SMALL</b> … 回転1回まで／裏返し5枚まで<br>
+    ・<b>MEDIUM</b> … 回転2回まで／裏返し15枚まで<br>
+    ・<b>LARGE</b> … 回転30回まで／枚数制限なし。はさむだけで逆転できなければ、追加で裏返して必ず逆転する。すでに優勢なときは MEDIUM 相当になる。<br><br>
+    <b>SHIFT</b><br>ATTACKできるマスが1つもないとき、立方体が自動で回転する。通常は1回、それでも置けなければ最大2回まで。<br><br>
+    <b>終了</b><br>次のいずれかで対局終了。<br>
+    ・盤がすべて埋まった<br>
+    ・片方のSTONEだけになった<br>
+    ・連続で2回パスした<br>
+    ・合計手数が<span id="rPly">200</span>手に達した<br>
+    終了後はSTONEの多いほうが勝ち。<br><br>
     <button id="helpClose" class="btn sm">CLOSE</button>
   </div>
 </div>
@@ -467,7 +476,7 @@ function startBoard(){
 const LEVELS={
   EASY:  {depth:1,noise:280,ms:0},   // 浅い＋大きなノイズでミス多め
   NORMAL:{depth:1,noise:120,ms:800}, // 深さ1・中程度ノイズ（以前はほぼ最適寄り）
-  HARD:  {depth:4,noise:1,ms:2500}
+  HARD:  {depth:3,noise:32,ms:2000}  // ほんの少し弱く（深さ3・軽いノイズ）
 };
 const WIN=100000,ABORT={};
 let DL=Infinity,NODES=0;
