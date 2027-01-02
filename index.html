@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="cubix-build" content="cubix-1798892069-tate01">
+<meta name="cubix-build" content="cubix-1798893872-cool01">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>CUBIX</title>
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -1552,6 +1552,7 @@ function showStones(now){
   }
 }
 function setUI(){
+  dirty=true;
   const can=state==='player';
   const b=boardNow(),opp=3-me;
   const canRot=can&&rotLeft[me]>0;
@@ -2775,17 +2776,33 @@ addEventListener('pointerdown',function onceUnlock(){
 }, {capture:true,passive:true});
 /* ---------- main loop ---------- */
 let prev=performance.now();
+/* 発熱対策: 動きがある時だけ描き直す(最大60コマ/秒、タイトルとCPU思考中は30コマ/秒) */
+let dirty=true,lastSig='',lastDraw=0,wasActive=true;
+for(const ev of ['pointerdown','pointermove','pointerup','pointercancel','keydown','click','resize','visibilitychange'])
+  addEventListener(ev,()=>{dirty=true},{capture:true,passive:true});
+function moving(now){   // 時間で絵が変わる最中か
+  if(anim||camGoal||pendingGoal||camTween||orbPend[0]||orbPend[1]||shake||fx.length||idleK>0||state==='cpu')return true;
+  if(banner&&now-banner.at<4000)return true;
+  return cubies.some(c=>c.st.some(s=>now<Math.max(s.mt,s.drop||0)+700));
+}
 function loop(now){
+  requestAnimationFrame(loop);
+  const calmPace=state==='title'||(state==='cpu'&&!anim&&!camGoal&&!fx.length&&!(banner&&now-banner.at<4000));
+  if(now-prev<(calmPace?30:14))return;   // 120Hzの画面でも上限を超えて描かない
   const dt=Math.min(50,now-prev);prev=now;
   if(state==='title'&&!(down&&down.mode))userView=orth(mulM(rotM(1,dt*.0004),userView));
   applyInertia(dt);
   followCam(dt);
   updateTween(now);
   updateAnim(now);
+  const active=state==='title'||moving(now);
+  const sig=[userView,state,turn,ply,mode,me,N,W,H,pending.length,lastMarks.size,gen].join()+(selected?'s':'')+(hoverSt?'h':'');
+  /* 静止中は変化があった時だけ。取りこぼし防止に1秒に2回は描く */
+  if(!active&&!wasActive&&!dirty&&sig===lastSig&&now-lastDraw<500)return;
+  wasActive=active;dirty=false;lastSig=sig;lastDraw=now;
   ctx.save();ctx.translate((Math.random()-.5)*shake,(Math.random()-.5)*shake);
   draw(now);drawFx(now);ctx.restore();
   shake=shake<.5?0:shake*Math.exp(-dt/110);
-  requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
 demoStart();
@@ -2794,11 +2811,11 @@ demoStart();
 /* ===== auto-update: 定期的に同じURLを取りに行き、buildが変わったらリロード ===== */
 (function(){
   const META='cubix-build';
-  const INTERVAL_MS=30000;      // 30秒ごとに確認
+  const INTERVAL_MS=600000;     // 10分ごとに確認(毎回ゲーム全体を取得するため)
   const FIRST_DELAY_MS=8000;    // 起動直後は少し待つ
   let current=(document.querySelector('meta[name="'+META+'"]')||{}).content||'';
   let stopped=false;
-  let timer=null;
+  let timer=null,lastCheck=0;
 
   function sameOriginUrl(){
     // file:// では fetch できないので何もしない
@@ -2819,6 +2836,9 @@ demoStart();
 
   async function check(){
     if(stopped||document.hidden)return;
+    if(typeof state!=='undefined'&&state!=='title'&&state!=='over')return;   // 対局中は通信しない
+    if(Date.now()-lastCheck<60000)return;
+    lastCheck=Date.now();
     const url=sameOriginUrl();
     if(!url||!current)return;
     try{
