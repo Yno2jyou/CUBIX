@@ -177,6 +177,7 @@ body.playing #logo{display:none!important}
 #legend .who.white::before,#turn.white::before{background:#fff}
 #turn::before{border:1px solid #111;width:10px;height:10px}
 #legend .g{position:relative}#legend .g::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 33%,#111 33% 35%,transparent 35% 66%,#111 66% 68%,transparent 68%);pointer-events:none}
+body.comboing :is(#turn,#modes,#hint,#legend,#help){opacity:0}
 </style>
 </head>
 <body>
@@ -1399,6 +1400,8 @@ function idleNow(now){
 }
 function draw(now){
   ctx.clearRect(0,0,W,H);
+  document.body.classList.toggle('comboing',!!(banner&&banner.style==='combo'&&now-banner.at<COMBO_LIFE));
+  if(banner&&banner.style==='combo'&&now>=banner.at&&now-banner.at<COMBO_LIFE){CL=0;drawCombo(now);CL=1;drawCombo(now)}
   VM=userView;
   const idle=idleNow(now);
   if(state!=='title')showStones(now);
@@ -2211,7 +2214,6 @@ function boom(vol,dur,freq,delay){
 function burst(st,at,big){fx.push({st,at,big,parts:null})}
 /* COMBO演出: 1枚ごとに一拍。叩きつけ→衝撃波→放射線→火花 */
 const calm=window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches;
-let sparks=[];
 /* 歓声ループ: 切り替えは重ねてつなぎ、対局が変わる・消音・非表示なら止める */
 let crowd=null;
 const loops={};
@@ -2242,11 +2244,31 @@ function crowdTo(name){
   src.connect(g);g.connect(bus);track(src);src.start(t);
   crowd={src,g,timer:setInterval(()=>{if(game!==gen||!soundOn||!pageAudible())crowdStop()},200)};
 }
+/* 数字の置き場所: キューブの外側(上下左右)から毎回ランダムに。直前と同じ側・同じ位置は避ける */
+let lastSlot=null;
+function comboSlot(c){
+  const rad=3.5*S*N/4,wk=c>9?1.02:.84,hk=1.35;          // 幅と高さ(文字サイズ比)
+  const list=[];
+  const add=(side,x0,x1,y0,y1)=>{
+    const z=Math.min((x1-x0)/wk,(y1-y0)/hk,H*.34);
+    if(z>=Math.min(W,H)*.17)list.push({side,x0,x1,y0,y1,z});
+  };
+  add('top',8,W-8,46,CY-rad);
+  add('bottom',8,W-8,CY+rad,H-8);
+  add('left',8,CX-rad,46,H-8);
+  add('right',CX+rad,W-8,46,H-8);
+  let pool=list.filter(a=>!lastSlot||a.side!==lastSlot.side);
+  if(!pool.length)pool=list;
+  const a=pool[Math.random()*pool.length|0]||{side:'top',x0:0,x1:W,y0:46,y1:H*.25,z:44};
+  const z=a.z*(.82+Math.random()*.18),fw=a.x1-a.x0-z*wk,fh=a.y1-a.y0-z*hk;
+  let u=Math.random();
+  if(lastSlot)u=lastSlot.u<.5?.6+u*.4:u*.4;             // 左右は交互に振る
+  return lastSlot={side:a.side,u,z,x:a.x0+z*wk/2+Math.max(0,fw)*u,y:a.y0+z*.55+Math.max(0,fh)*Math.random()};
+}
 function comboHit(c){
-  banner={text:c+' COMBO!!',at:performance.now(),style:'combo',count:c};
-  const n=calm?0:Math.min(36,10+c*2);
-  for(let i=0;i<n;i++)sparks.push({at:banner.at,a:Math.random()*6.283,v:.18+Math.random()*.55,r:2+Math.random()*6,c:i%4?'#111':'#e5322d',spin:Math.random()*3});
-  sparks=sparks.slice(-220);
+  const now=performance.now(),old=banner&&banner.style==='combo'?banner:null;
+  /* prev: 直前の数字の画面を下に残し、その上に次の画面を切り込ませる */
+  banner={text:c+' COMBO!!',at:now,style:'combo',count:c,prev:old?{n:old.count,at:old.at,slot:old.slot}:null,slot:comboSlot(c),start:old?old.start:now};
   /* 音階が一段ずつ上がる。4拍目ごとに低音のアクセント */
   const f=330*Math.pow(2,[0,2,4,7,9][(c-1)%5]/12+Math.min(2,(c-1)/5|0));
   tone(f,f,.1,'triangle',.09,0);tone(f*2,f*2,.07,'sine',.05,.05);
@@ -2256,64 +2278,154 @@ function comboHit(c){
   const voice={5:'vGreat',10:'vExcellent',15:'vCrazy',20:'vOmg'}[c];
   if(voice)play(voice,0,1.35,1,.12);
 }
-function drawCombo(now,safeTop){
-  /* ゲームの造形に合わせる: 白地に黒と赤、縦長ロゴの書体、立方体の角ばった線 */
-  const c=banner.count||1,age=now-banner.at,t=age/1150,power=Math.min(1,c/10);
-  const x=W/2,y=Math.max(safeTop+150,H*.28);
-  const out=t>.8?(t-.8)/.2:0,k=Math.min(1,age/100),ease=1-Math.pow(1-Math.min(1,age/380),4);
-  const font=px=>'900 '+px+'px "Helvetica Neue",Helvetica,Arial,sans-serif';
-  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='miter';
-  if(!calm){
-    /* 着弾の一瞬だけ画面が沈む */
-    if(age<110){ctx.globalAlpha=.16*(1-age/110);ctx.fillStyle='#111';ctx.fillRect(0,0,W,H)}
-    /* 角ばった衝撃波: 正方形が回りながら広がる */
-    for(let i=0;i<3;i++){
-      const q=(age-i*60)/480;
-      if(q<0||q>1)continue;
-      const e=1-Math.pow(1-q,4),h=e*W*(.42+.12*i);
-      ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4*(1+e*(c%2?1:-1)*.5));
-      ctx.globalAlpha=1-q;ctx.strokeStyle=i===1?'#e5322d':'#111';ctx.lineWidth=(14-i*4)*(1-q)+1;
-      ctx.strokeRect(-h,-h,h*2,h*2);ctx.restore();
-    }
-    /* 赤い斬撃が一本走る */
-    ctx.save();ctx.translate(x,y);ctx.rotate((c%2?-1:1)*.22);
-    const L=W*1.3,head=-L/2+L*Math.min(1,age/130),tail=-L/2+L*Math.max(0,Math.min(1,(age-110)/180));
-    ctx.fillStyle='#e5322d';ctx.fillRect(tail,-3-power*3,Math.max(0,head-tail),6+power*6);
-    ctx.restore();
-    if(age<120)shake=Math.max(shake,8+Math.min(14,c*1.4));
-  }
-  /* 数字: ロゴと同じ縦長。上から叩き込んで止める */
-  const size=Math.min(W*.24,110)*(.85+.35*power);
-  const sc=calm?1:1+1.6*(1-k*k);
-  ctx.globalAlpha=(1-out)*(calm?1:.3+.7*k);
-  ctx.translate(x,y-out*30);
-  ctx.save();ctx.scale(sc,sc*1.7);ctx.font=font(size);
-  const split=calm?0:18*(1-ease);
-  ctx.fillStyle='#e5322d';ctx.fillText(String(c),split+3,0);
-  ctx.strokeStyle='#f5f5f3';ctx.lineWidth=8;ctx.strokeText(String(c),-split,0);
-  ctx.fillStyle='#111';ctx.fillText(String(c),-split,0);
-  ctx.restore();
-  /* COMBO: 字間が開きながら締まる */
-  const fs=Math.max(14,size*.22),gap=fs*(1.15+(calm?0:(1-ease)*1.2));
-  ctx.font=font(fs);
-  const chars=[...'COMBO'],by=size*1.05;
-  ctx.fillStyle='#111';ctx.fillRect(-gap*2.9,by-fs*.85,gap*5.8,fs*1.7);
-  ctx.fillStyle='#fff';
-  chars.forEach((ch,i)=>ctx.fillText(ch,(i-2)*gap,by+1));
-  ctx.restore();
+/* カウントごとに別の振り付け。止まったら決めの一枚 */
+const COMBO_LIFE=1450,HOLD_AT=360;
+const easeOut=q=>1-Math.pow(1-Math.max(0,Math.min(1,q)),4);
+const backOut=q=>{const u=Math.max(0,Math.min(1,q))-1;return 1+2.9*u*u*u+1.9*u*u};
+/* CL: 0=キューブの後ろ(図形), 1=キューブの手前(数字) */
+let CL=0;
+/* k=1..9 の画面。t は登場からの時間、z は数字の基準サイズ */
+/* 画面の隅(0:左上 1:右上 2:右下 3:左下)を要にした扇形。f は 0〜1 で 90度分。
+   尖った先が必ず隅に来るように、画面座標で作る */
+function cornerWedge(c,f0,f1){
+  const x=c===1||c===2?W:0,y=c>1?H:0,base=c*Math.PI/2,L=(W+H)*2;
+  const a=base+f0*Math.PI/2,b=base+f1*Math.PI/2,o=30;   // o: 画面の揺れで先が見えないよう外へ逃がす
+  ctx.save();ctx.setTransform(DPR,0,0,DPR,0,0);ctx.beginPath();
+  ctx.moveTo(x+(x?o:-o),y+(y?o:-o));
+  for(let i=0;i<=4;i++){const t=a+(b-a)*i/4;ctx.lineTo(x+Math.cos(t)*L,y+Math.sin(t)*L)}
+  ctx.closePath();ctx.restore();
 }
-function drawSparks(now){
-  sparks=sparks.filter(p=>now<p.at+700);
-  const y0=Math.max(110,H*.27);
-  for(const p of sparks){
-    const q=Math.max(0,(now-p.at)/700),d=(1-Math.pow(1-q,3))*p.v*W;
-    ctx.save();ctx.globalAlpha=1-q*q;ctx.fillStyle=p.c;
-    ctx.translate(W/2+Math.cos(p.a)*d,y0+Math.sin(p.a)*d+q*q*120);ctx.rotate(p.spin*q);
-    ctx.fillRect(-p.r,-p.r,p.r*2,p.r*2);ctx.restore();
+/* 数字ごとの要の隅 */
+const comboCorner=n=>[3,0,2,1,3,1,0,2,3][(n-1)%9];
+function comboScene(n,t,z){
+  const R='#e5322d',K='#111',P='#fff',D=Math.hypot(W,H),k=(n-1)%10+1;
+  const e=easeOut(t/280),b=backOut(t/300),d=t/1000,U=W/2,V=H/2;
+  /* 姿勢: 時刻 u での [x, y, 拡大, 回転] */
+  const pose=u=>{
+    const e=easeOut(u/280),b=backOut(u/300),r=1-e,d=u/1000;
+    switch(k){
+      case 1:{const a=1.25*(1-b)+d*.12,h=z*1.5;return [Math.sin(a)*h,h-Math.cos(a)*h,1,a]}   // 弧を描いて乗り込む
+      case 2:return [-W*(1-b),z*.15*r,1,-1.3*(1-b)-.08];                                    // 左から振り込む
+      case 3:return [0,0,.2+.8*b,.06-d*.15];                 // 弾けて沈む
+      case 4:return [0,0,1+2.2*(1-b),0];                                                     // 正面から真っすぐ叩き込む
+      case 5:return [0,0,8-7*easeOut(u/340),-.5*e];                               // 超接写から引く
+      case 6:return [W*.8*r,0,1,-6.28*r+.12];                                                    // 転がり込む
+      case 7:return [0,H*.75*(1-b),1,.35*r+.1];                                           // 下から突き上げる
+      case 8:return [0,0,3.4-2.4*e,-1.6*r-d*.5];                                      // 巨大なまま回る
+      default:return [0,-H*.7*(1-b),1+.25*r,-.25*r];                                             // 上から落ちる
+    }
+  };
+  /* 1画面の扇はすべて同じ隅から開く(扇どうしが交差して中央に尖りが出ないように) */
+  const m=d*.06,w=(f0,f1,c1,c2)=>[()=>cornerWedge(comboCorner(n),f0,f0+(f1-f0)*e+m),c1,c2];
+  const S=[null,
+    [R,K,[w(.22,.5,P,R),w(.72,.9,K,P)]],
+    [P,K,[w(0,.38,K,P),w(.55,.68,R,P)]],
+    [K,R,[w(0,.42,P,K)]],
+    [P,K,[w(.1,.45,R,P),w(.58,.95,K,R)]],
+    [K,R,[w(.18,.62,R,K),w(.7,.8,P,K)]],
+    [P,K,[w(0,.25,R,K),w(.38,.6,K,P),w(.74,.88,R,P)]],
+    [R,K,[w(.3,.55,K,P),w(.66,.72,P,K)]],
+    [K,R,[w(.05,.2,R,K),w(.34,.52,P,K),w(.68,.92,R,K)]],
+    [P,K,[w(0,.3,R,K),w(.46,.7,K,R)]]
+  ][k]||[P,K,[]];
+  const [bg,fg,shapes]=S;
+  const num=(v,x,y,sc,rot,col,al,edge)=>{
+    ctx.save();ctx.globalAlpha*=al;ctx.translate(x,y);ctx.rotate(rot);ctx.scale(sc,sc*1.3);
+    ctx.font='900 '+z*(String(v).length>1?.82:1)+'px "Helvetica Neue",Helvetica,Arial,sans-serif';
+    /* キューブに重なっても読めるように細い縁取り */
+    if(edge){ctx.strokeStyle=edge;ctx.lineWidth=5/sc;ctx.strokeText(String(v),0,0)}
+    ctx.fillStyle=col;ctx.fillText(String(v),0,0);ctx.restore();
+  };
+  const content=col=>{
+    const edge=col===K?P:K;
+    /* 背景に次や前の数字を散らす(5,7,9) */
+    if(!CL&&(k===5||k===7||k===9)){
+      num(n+1,z*.75+z*(1-e),-z*.85,k===7?1.5:.55,.4+d*.3,col,.85);
+      num(n-1,-z*.8,z*.9+z*(1-e),k===7?1.7:.45,-.3-d*.3,col,.85);
+    }
+    if(!CL)return;
+    if(t<170)for(const g of [56,28]){const q=pose(Math.max(0,t-g));num(n,q[0],q[1],q[2],q[3],col,.22)}
+    const q=pose(t);num(n,q[0],q[1],q[2],q[3],col,1,edge);
+  };
+  if(!CL){ctx.fillStyle=bg;ctx.fillRect(-D,-D,D*2,D*2)}
+  content(fg);
+  for(const [path,c1,c2] of shapes){
+    ctx.save();path();if(!CL){ctx.fillStyle=c1;ctx.fill()}ctx.clip();content(c2);ctx.restore();
   }
+}
+/* 次の画面の切り込み方(数字ごとに違う) */
+function comboReveal(n,q){
+  cornerWedge(comboCorner(n),0,q);   // 次の画面も同じ隅から扇形に開く
+  ctx.clip();
+}
+function drawCombo(now){
+  const R='#e5322d',K='#111',P='#fff';
+  const c=banner.count,age=now-banner.at,tier=c>=10?3:c>=5?2:c>=3?1:0;
+  const D2=Math.hypot(W,H),dir=c%2?1:-1;
+  const out=Math.max(0,(age-(COMBO_LIFE-170))/170),ex=out*out*out;
+  const open=1-Math.pow(1-Math.min(1,(now-banner.start)/160),4);
+  const size=banner.slot.z;
+  const font=px=>'900 '+px+'px "Helvetica Neue",Helvetica,Arial,sans-serif';
+  const text=(n,sz,col,line)=>{
+    const s=String(n).length>1?.82:1;
+    ctx.font=font(sz*s);
+    if(line){ctx.strokeStyle=col;ctx.lineWidth=line;ctx.strokeText(String(n),0,0)}
+    else{ctx.fillStyle=col;ctx.fillText(String(n),0,0)}
+  };
+  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.translate(banner.slot.x,banner.slot.y);
+  /* 表示範囲: 少ないうちは斜めの帯、5以上は全画面。終わりは上下に閉じる */
+  const half=D2*open*(1-ex);   // どのコンボ数も画面全体
+  ctx.rotate(-.16);ctx.beginPath();ctx.rect(-D2,-half,D2*2,half*2);ctx.clip();ctx.rotate(.16);
+  const final=calm||c%10===0||age>HOLD_AT;
+  if(!final){
+    const pv=banner.prev;
+    if(pv&&age<150){ctx.save();ctx.translate(pv.slot.x-banner.slot.x,pv.slot.y-banner.slot.y);comboScene(pv.n,now-pv.at,pv.slot.z);ctx.restore()}
+    ctx.save();
+    if(age<150)comboReveal(c,easeOut(age/150));
+    comboScene(c,age,size);ctx.restore();
+  }else{
+    /* 決め: 白地に黒と赤の段違い。数字は手前から叩き込む */
+    const t=calm?1:age-(c%10?HOLD_AT:0),q=Math.min(1,t/200),e=1-Math.pow(1-q,5),drift=calm?0:Math.min(t,700)/700;
+    if(!CL){ctx.fillStyle=P;ctx.fillRect(-D2,-D2,D2*2,D2*2)}
+    const sc=1+1.8*(1-e)+ex;
+    const big=()=>{if(!CL)return;ctx.save();ctx.scale(sc,sc*1.3);text(c,size,ctx.fillStyle);ctx.restore()};
+    ctx.fillStyle=K;big();
+    const band=(y0,h,bg,fg,from)=>{
+      ctx.save();ctx.rotate(-.16);
+      ctx.beginPath();ctx.rect(-D2+from*(1-e)*D2*2,y0,D2*2,h);
+      if(!CL){ctx.fillStyle=bg;ctx.fill()}ctx.clip();ctx.rotate(.16);
+      ctx.fillStyle=fg;big();ctx.restore();
+    };
+    band(size*.08,size*.3,K,R,-1);
+    band(size*.38,D2,R,K,1);
+    if(!calm&&!CL){
+      /* 輪郭のこだまと放射の短線 */
+      const w=Math.min(1,t/330);
+      if(w<1){
+        ctx.save();ctx.globalAlpha=1-w;
+        for(const m of [1.25,1.6]){ctx.save();ctx.scale(1+(m-1)*w*1.6,(1+(m-1)*w*1.6)*1.3);text(c,size,m>1.4?K:R,4);ctx.restore()}
+        ctx.strokeStyle=K;ctx.lineWidth=5;ctx.beginPath();
+        for(let i=0;i<18;i++){
+          const a=i*Math.PI/9+.2,r=size*(.55+w*.75),l=size*.22*(1-w);
+          ctx.moveTo(Math.cos(a)*r,Math.sin(a)*r);ctx.lineTo(Math.cos(a)*(r+l),Math.sin(a)*(r+l));
+        }
+        ctx.stroke();ctx.restore();
+      }
+      /* 縦の細い板が走り抜ける */
+      for(let i=0;i<4;i++){
+        const u=(t-i*45)/380;
+        if(u<=0||u>=1)continue;
+        ctx.save();ctx.rotate(-.16);ctx.fillStyle=i%2?R:P;ctx.fillRect(-W*.7+W*1.4*(u*u*(3-2*u)),-D2,W*(.012+.012*i),D2*2);ctx.restore();
+      }
+    }
+    const fs=Math.max(9,Math.min(30,size*.11)),ly=size*.68+(1-e)*H*.3;
+    if(!CL){ctx.fillStyle=K;ctx.fillRect(-fs*3.6,ly-fs*.8,fs*7.2,fs*1.6);
+    ctx.fillStyle=P;ctx.font=font(fs);ctx.fillText('C O M B O',0,ly+1)}
+  }
+  ctx.restore();
+  if(CL&&!calm&&age>(c%10?HOLD_AT:0)&&age<(c%10?HOLD_AT:0)+90)shake=Math.max(shake,6+tier*4);
 }
 function drawFx(now){
-  drawSparks(now);
   fx=fx.filter(f=>now<f.at+650);
   for(const f of fx){
     if(now<f.at||!f.st.scr)continue;
@@ -2330,7 +2442,7 @@ function drawFx(now){
   }
   if(banner){
     const isCombo=banner.style==='combo';
-    const life=isCombo?1150:1100;
+    const life=isCombo?COMBO_LIFE:1100;
     const t=(now-banner.at)/life;
     if(t>=1)banner=null;
     else if(t>=0){
@@ -2339,7 +2451,7 @@ function drawFx(now){
       const safeTop=(typeof window!=='undefined' && window.visualViewport)?Math.max(0, window.visualViewport.offsetTop):0;
       ctx.textAlign='center';ctx.textBaseline='middle';
       if(isCombo){
-        drawCombo(now,safeTop);
+
       }else{
         let fs=Math.min(40, Math.max(16, W*0.095));
         ctx.font='italic 900 '+fs+'px Helvetica,Arial,sans-serif';
@@ -2438,7 +2550,7 @@ function finisher(delay,big){
   play(big?'big':'slam',delay+.06,big?1.2:.7,big?1:.72,.7);
 }
 /* 裏返しを波のように連鎖させる。最初はゆっくり、徐々に速く(ms) */
-const flipGap=k=>Math.max(90,320*Math.pow(.82,k));
+const flipGap=k=>Math.max(150,330*Math.pow(.87,k));
 /* 裏返し演出: 裏返る面を順に正面へ回して見せる(通常のATTACKもSPECIALも共通) */
 let camTween=null;
 function turnView(to,dur){
@@ -2493,8 +2605,8 @@ function tour(list,side,big,placed,onFlip){
     if(g!==gen)return;
     comboHit(c);
   };
-  // 2枚以上連続裏返しのときだけCOMBO表示
-  const comboOn=list.length>=2;
+  // 1枚の裏返しでもカウント演出を出す
+  const comboOn=list.length>=1;
   while(faces.size){
     /* 置いた面が最初。あとは今の向きに一番近い面から回る */
     const look=[view[6],view[7],view[8]];
