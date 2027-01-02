@@ -446,11 +446,11 @@ function genMoves(st){
   return ms;
 }
 function applyMove(st,m){
-  const rot=st.rot.slice();let b=st.b,last=-1;
+  const rot=st.rot.slice();let b=st.b,last=-1,g=st.g;
   if(m.rs){rot[st.turn]-=m.rs.length;b=capture(spin(b,m.rs),st.turn)}
-  else if(m.t!==undefined){b=b.slice();for(const x of flips(b,m.t,st.turn))b[x]=DISC[st.turn];b[m.t]=DISC[st.turn]}
+  else if(m.t!==undefined){const f=flips(b,m.t,st.turn);if(g){g=g.slice();g[st.turn]+=f.length}b=b.slice();for(const x of f)b[x]=DISC[st.turn];b[m.t]=DISC[st.turn]}
   else last=-2;   // パス。2回続いたら終了
-  return {b,prev:st.b,turn:3-st.turn,rot,last,ply:m.pass&&st.last===-2?PLY_MAX:st.ply+1};
+  return {b,g,need:st.need,prev:st.b,turn:3-st.turn,rot,last,ply:m.pass&&st.last===-2?PLY_MAX:st.ply+1};
 }
 function count(b){const n=[0,0,0];for(const v of b)if(v)n[sideOf(v)]++;return n}
 /* 石の総数で勝負 */
@@ -476,25 +476,33 @@ function startBoard(){
 const LEVELS={
   EASY:  {depth:2,noise:90,ms:1000},  // 旧NORMAL相当
   NORMAL:{depth:3,noise:32,ms:2000},  // 旧HARD相当
-  HARD:  {depth:4,noise:4,ms:3500}    // 深さ4・ぶれほぼなし
+  HARD:  {depth:16,noise:0,ms:9000,deep:true}  // 時間の限り深く読む・ぶれなし・ゲージ重視
 };
 const WIN=100000,ABORT={};
-let DL=Infinity,NODES=0;
+let DL=Infinity,NODES=0,ORDER=null;
 function evaluate(st){
   const n=count(st.b),me=st.turn,op=3-me;
   const late=(n[1]+n[2])/NCELL;
-  return (n[me]-n[op])*(1+late*late*3)+3*(places(st.b,me).length-places(st.b,op).length)+8*(st.rot[me]-st.rot[op]);
+  const gv=st.g?p=>1.5*Math.min(st.g[p],3*st.need)+6*Math.min(3,Math.floor(st.g[p]/st.need)):null;
+  return (gv?(gv(me)-gv(op))*(1-late):0)+(n[me]-n[op])*(1+late*late*3)+3*(places(st.b,me).length-places(st.b,op).length)+8*(st.rot[me]-st.rot[op]);
 }
 function search(st,d,al,be){
   if((++NODES&63)===0&&Date.now()>DL)throw ABORT;
   const o=outcome(st);
   if(o)return o===3?0:o===st.turn?WIN:-WIN;
   if(d<=0)return evaluate(st);
-  for(const m of genMoves(st)){
-    const v=-search(applyMove(st,m),d-1,-be,-al);
-    if(v>al)al=v;
+  const ms=genMoves(st);let key,best=0;
+  if(ORDER){
+    key=st.b.join('')+st.turn+st.rot.join();
+    const h=ORDER.get(key);
+    if(h>0&&h<ms.length){const m=ms[h];ms[h]=ms[0];ms[0]=m}
+  }
+  for(let i=0;i<ms.length;i++){
+    const v=-search(applyMove(st,ms[i]),d-1,-be,-al);
+    if(v>al){al=v;best=i}
     if(al>=be)break;
   }
+  if(ORDER&&ORDER.size<200000){const h=ORDER.get(key);ORDER.set(key,h>0&&h<ms.length?(best===0?h:best===h?0:best):best)}
   return al;
 }
 /* 2〜3回転の組み合わせから、1手先の評価が高いものを候補に足す */
@@ -522,6 +530,7 @@ function chooseMove(st,P,rng){
   for(const m of ms){m.nz=(rng()-.35)*P.noise-(m.rs?8*m.rs.length:0);m.o=0}
   DL=P.ms?Date.now()+P.ms:Infinity;
   let best=ms[0];
+  ORDER=P.deep?new Map():null;
   for(let d=1;d<=P.depth;d++){
     try{
       let al=-Infinity,cur=null;
@@ -1627,7 +1636,8 @@ function makeCpuWorker(){
 function cpuTurn(){
   if(state!=='cpu'||playMode!=='cpu')return;
   const st=engineState(),P=LEVELS[level],g=gen,w=getCpuWorker();
-  if(pow[turn]>=NEED){const rs=cpuSpecial(st.b,turn,pow[turn]);if(rs){special(rs,turn);return}}
+  if(pow[turn]>=NEED){const rs=P.deep?hardSpecial(st.b,turn,pow[turn],pow[3-turn]):cpuSpecial(st.b,turn,pow[turn]);if(rs){special(rs,turn);return}}
+  if(P.deep){st.g=[0,pow[1],pow[2]];st.need=NEED}
   const act=m=>{if(g===gen&&state==='cpu'&&m)perform(m)};
   if(!w){later(()=>act(chooseMove(st,P,Math.random)),30);return}
   const id=g+':'+st.ply;
@@ -1886,6 +1896,26 @@ function breaks(b,side,lv){
 }
 const strike=(b,side,lv)=>{const x=b.slice();for(const i of breaks(b,side,lv))x[i]=DISC[side];return x};
 /* CPUの使いどころ: 劣勢なら逆転できるときか大まで待つ。優勢なら中から */
+/* HARD: 勝負を決める・逆転する・満タン・終盤のときに撃ち、それ以外は大技へ温存 */
+function hardSpecial(b,side,p,opp){
+  const lv=tierOf(b,side,p);
+  if(!lv)return null;
+  const rs=planSpecial(b,side,lv);
+  if(!rs)return null;
+  if(!places(b,side).length)return rs;
+  const after=strike(spin(b,rs),side,lv),now=lead(b,side),then=lead(after,side);
+  const n=count(after),empty=NCELL-n[1]-n[2];
+  /* 相手の次の一手で取り返される最大枚数 */
+  const back=Math.max(0,...places(after,3-side).map(t=>flips(after,t,3-side).length));
+  if(!n[3-side]||(!empty&&then>0))return rs;
+  if(then<=now)return null;
+  const net=then-now-back*2;
+  if(now<=0&&then-back*2>0)return rs;
+  if(lvOf(p)===3&&net>0)return rs;
+  if(empty<=NCELL*.2&&net>0)return rs;
+  if(opp>=NEED&&net>=NEED)return rs;
+  return null;
+}
 function cpuSpecial(b,side,p){
   const lv=tierOf(b,side,p);
   if(!lv)return null;
