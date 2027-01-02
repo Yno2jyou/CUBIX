@@ -1903,6 +1903,7 @@ function toTitle(){
   setNetWait(false);
   $('game').classList.add('hidden');$('title').classList.remove('hidden');document.body.classList.remove('playing');
   ['localBox','nickInput','btnOnlineStart'].forEach(id=>$(id).classList.add('hidden'));
+  onlineBack.classList.add('hidden');
   $('cpuSec').classList.remove('hidden');
   $('multiRow').classList.remove('hidden');
   $('titleStatus').textContent='';
@@ -2048,6 +2049,17 @@ $('btnOnline').onclick=()=>{
   $('btnOnlineStart').classList.remove('hidden');
   $('titleStatus').textContent='プレイヤー名を入力して開始';
 };
+/* オンラインの名前入力画面からトップへ戻る */
+const onlineBack=document.createElement('button');
+onlineBack.className='btn sm hidden';onlineBack.textContent='BACK';
+$('btnOnlineStart').insertAdjacentElement('afterend',onlineBack);
+onlineBack.onclick=()=>{
+  SND.ui();$('nickInput').blur();
+  ['nickInput','btnOnlineStart'].forEach(id=>$(id).classList.add('hidden'));
+  onlineBack.classList.add('hidden');$('titleStatus').textContent='';
+};
+$('btnOnline').addEventListener('click',()=>onlineBack.classList.remove('hidden'));
+$('btnLocal').addEventListener('click',()=>onlineBack.classList.add('hidden'));
 $('btnOnlineStart').onclick=()=>{ensureAudio();SND.ui();startOnline()};
 $('netCancel').onclick=()=>{SND.ui();netDestroy();setNetWait(false);$('titleStatus').textContent=''};
 
