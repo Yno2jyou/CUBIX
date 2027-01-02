@@ -1367,7 +1367,7 @@ function drawPiece(v,fc,nw,scale,flip){
   return hull(all);
 }
 /* ---------- CPU思考中の待機アクション(見た目だけで盤は変えない) ----------
-   EASY=迷い手 / NORMAL=仮想読み / HARD=3つのMIX */
+   EASY=迷い手 / NORMAL=仮想読み / HARD=分解思考 */
 let idleT0=0,idleK=0,idleLast=0;
 const THINK_MIN=1300;   // 一瞬で読み終えても、この時間は思考中の動きを見せる
 function idleNow(now){
@@ -1376,12 +1376,8 @@ function idleNow(now){
   if(on&&!idleK)idleT0=now;
   idleK=on?Math.min(1,idleK+dt/260):Math.max(0,idleK-dt/160);
   if(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches)idleK=0;
-  let t=(now-idleT0)/1000,k=idleK,kind=level;
-  if(level==='HARD'){   // 迷い手→仮想読み→分解思考を繰り返す。境目では一度静まる
-    const SEG=3,n=Math.floor(t/SEG);
-    t%=SEG;kind=['EASY','NORMAL','HARD'][n%3];
-    k*=Math.min(1,t/.25,(SEG-t)/.35);
-  }
+  const t=(now-idleT0)/1000,k=idleK,kind=level;
+
   const I={k,cube:null,flip:null};
   if(!k)return I;
   if(kind==='EASY'){
