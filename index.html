@@ -2765,8 +2765,10 @@ demoStart();
 </style>
 <script>
 /* ===== BGM: 対局中だけエンドレス再生 ===== */
+const BGM_ENABLED=false;   // 一時停止中。true に戻すと再生とマークが復活
 (()=>{
   const btn=document.getElementById('bgmBtn'),bgm=new Audio();
+  if(!BGM_ENABLED){btn.style.display='none';return}
   bgm.src='Final_Extraction_10min_hook_boost.mp3';   // index.html と同じ場所に置く
   bgm.loop=true;bgm.preload='auto';
   let on=true,primed=false;
