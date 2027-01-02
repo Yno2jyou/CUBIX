@@ -1401,6 +1401,7 @@ function draw(now){
   ctx.clearRect(0,0,W,H);
   VM=userView;
   const idle=idleNow(now);
+  if(state!=='title')showStones(now);
   const faces=[],cam=[0,0,D],behind=[],front=[];
   for(const c of cubies){
     let Rm=null;
@@ -1518,6 +1519,20 @@ function updateAnim(now){
 /* ---------- turn flow ---------- */
 const myTurn=()=>state==='player'&&turn===me&&!anim;
 function clearSel(){selected=null;legal=[]}
+/* STONE数は「画面で見えている色」を数える。石が返る瞬間(回転の中間)に増減する */
+function showStones(now){
+  const n=[0,0,0];
+  for(const st of stickerMap()){
+    if(!st.v)continue;
+    let side=sideOf(st.v);
+    if(st.flip){if(now<st.mt+225)side=3-side}           // まだ返っていない
+    else if(st.drop===st.mt&&now<st.mt)continue;        // まだ置かれていない
+    n[side]++;
+  }
+  for(const [id,v] of [['pMarks','STONE '+n[me]],['cMarks','STONE '+n[3-me]]]){
+    const el=$(id);if(el.textContent!==v)el.textContent=v;
+  }
+}
 function setUI(){
   const can=state==='player';
   const b=boardNow(),opp=3-me;
@@ -1549,7 +1564,7 @@ function setUI(){
   $('pass').classList.toggle('hidden',!stuck);
   $('hint').textContent=hint;
   const n=[0,0,0];b.forEach(v=>{if(v)n[sideOf(v)]++});
-  $('pMarks').textContent='STONE '+n[me];$('cMarks').textContent='STONE '+n[opp];
+  showStones(performance.now());
   $('roundTop').textContent='ROUND '+(Math.floor(ply/2)+1);
   $('undo').classList.toggle('hidden',playMode!=='cpu');
   $('undo').disabled=!(can&&history.length&&!pending.length);
@@ -2105,6 +2120,9 @@ addEventListener('keydown',e=>{
 /* ===== ACTION: ゲージ / SPECIAL / 演出 ===== */
 let NEED=5;
 let pow=[0,0,0],fx=[],shake=0,banner=null,noiseBuf=null;
+/* SPECIALで使った分のうち、表示上まだ残っている量(powは発動時に減らし、見た目はコンボに合わせて減らす) */
+let drain=null;
+const shownPow=c=>pow[c]+(drain&&drain.g===gen&&drain.side===c?drain.left:0);
 /* 回転列の探索(ビームサーチ)。回し終えてから一度だけ裏返す */
 /* SPECIALは3段階: 小・中・大。大は勝っていないときだけ(勝っていれば中)。大は必ず逆転する */
 const TIERS=[null,{name:'SMALL',rot:1,cap:5},{name:'MEDIUM',rot:2,cap:15},{name:'LARGE',rot:30,cap:Infinity}];
@@ -2458,7 +2476,7 @@ function updateTween(now){
 }
 /* 戻り値: 全部見せ終わるまでの時間(ms)。placedは今置いた石のマス(その面から見せる) */
 let viewLock=-1;   // 演出中の対局世代(この間はドラッグで視点を動かせない)
-function tour(list,side,big,placed){
+function tour(list,side,big,placed,onFlip){
   const put=placed!==undefined;
   if(!list.length&&!put)return 500;
   const map=stickerMap(),home=userView.slice(),faces=new Map(),t0=performance.now();
@@ -2498,6 +2516,7 @@ function tour(list,side,big,placed){
       const st=map[i],when=t0+at;
       st.v=DISC[side];st.mt=when;st.flip=true;lastMarks.add(st);burst(st,when+200,big);
       snap(k,at/1000+.2,big);
+      if(onFlip){const c=k+1;later(()=>onFlip(c,list.length),at)}
       if(comboOn){
         const c=k+1;
         later(()=>showCombo(c),at);
@@ -2515,7 +2534,9 @@ function tour(list,side,big,placed){
 }
 function special(rs,side){
   const lv=tierOf(boardNow(),side,pow[side]);
-  pow[side]=Math.max(0,pow[side]-NEED*lv);state='busy';clearSel();hoverSt=null;lastMarks=new Set();setUI();
+  const used=Math.min(pow[side],NEED*lv);
+  drain={g:gen,side,left:used};
+  pow[side]-=used;state='busy';clearSel();hoverSt=null;lastMarks=new Set();setUI();
   banner={text:'SPECIAL '+TIERS[lv].name+(rs.length?' ×'+rs.length:''),at:performance.now()};
   boom(.4,1,60);play('air',0,.9,.7,.6);
   const g=gen;
@@ -2524,7 +2545,11 @@ function special(rs,side){
     if(i>=rs.length){
       const list=breaks(boardNow(),side,lv),t=performance.now();
       if(list.length){banner={text:list.length+' BREAK!!',at:t};boom(.5,1.2,55)}
-      lastRot=-1;later(endTurn,tour(list,side,true));setUI();return;
+      lastRot=-1;
+      /* 1枚裏返るごとに均等に減らし、最後の1枚でちょうど使い切る */
+      const burn=(c,n)=>{drain.left=used*(n-c)/n;setUI()};
+      if(!list.length)drain=null;
+      later(endTurn,tour(list,side,true,undefined,burn));setUI();return;
     }
     const r=ROTS[rs[i]];boom(.22,.2,90+i*12);
     startRot(r.axis,r.layer,r.dir,()=>next(i+1),Math.max(110,340-i*30));
@@ -2544,9 +2569,10 @@ setUI=function(){
   const ready=pow[me]>=NEED,b=$('mRot');
   b.disabled=!(state==='player'&&ready);
   b.classList.toggle('ready',!b.disabled);
-  b.querySelector('.cost').textContent=ready?TIERS[tierOf(boardNow(),me,pow[me])].name:pow[me]+'/'+NEED;
+  b.querySelector('.cost').textContent=drain&&drain.g===gen&&drain.side===me&&drain.left>0?Math.ceil(shownPow(me))+'/'+NEED:
+    ready?TIERS[tierOf(boardNow(),me,pow[me])].name:pow[me]+'/'+NEED;
   for(const [k,c] of [['p',me],['c',3-me]]){
-    $(k+'Pw').style.width=Math.min(100,pow[c]/(NEED*3)*100)+'%';
+    $(k+'Pw').style.width=Math.min(100,shownPow(c)/(NEED*3)*100)+'%';
   }
   if(state==='player')$('hint').textContent=ready?'SPECIAL '+TIERS[tierOf(boardNow(),me,pow[me])].name+' READY':'TAP WHITE DOT TO ATTACK';
 };
